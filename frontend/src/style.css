@@ -83,3 +83,14 @@ footer{border-top:1px solid #292b34;margin-top:45px;padding:25px 0;display:flex;
 @media(max-width:1100px){.shell:has(.explore-page) .home-listing-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:850px){.shell:has(.explore-page) .home-listing-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:560px){.shell:has(.explore-page) .home-listing-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.shell:has(.explore-page) .home-section-heading h2{font-size:20px}}
+
+/* Fix Home: the earlier section-type selector hid the live listing section too. */
+.shell:has(.explore-page) .market-toolbar{display:none!important}
+.shell:has(.explore-page) .home-section{display:block!important}
+.shell:has(.explore-page) .home-section:last-of-type{display:block!important}
+.shell:has(.explore-page) .home-listing-grid{display:grid!important}
+.shell:has(.explore-page) .explore-empty{display:flex!important;min-height:150px;margin-top:14px}
+.shell:has(.explore-page) main{padding-top:24px}
+.shell:has(.explore-page) .home-section-heading{display:flex!important}
+.shell:has(.explore-page) .home-section-heading h2{display:block!important}
+.shell:has(.explore-page) footer{margin-top:50px}
