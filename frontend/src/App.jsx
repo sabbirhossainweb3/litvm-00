@@ -92,7 +92,7 @@ function App(){
    let collectionAddress='';
    for(const log of createReceipt.logs){try{const parsed=factory.interface.parseLog(log);if(parsed?.name==='CollectionCreated'){collectionAddress=parsed.args.collectionAddress;break}}catch{}}
    if(!collectionAddress)throw Error('Collection was created but its address could not be read from the transaction receipt.');
-   const nft=new Contract(collectionAddress,N,wp);
+   const nft=new Contract(collectionAddress,N,await wp.getSigner());
    setNotice('Collection created. Confirm transaction 2 of 3: mint your first NFT.');
    const mintTx=await nft.publicMint(1n,{value:mintValue});
    const mintReceipt=await mintTx.wait();
