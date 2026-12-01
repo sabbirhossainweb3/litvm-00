@@ -119,7 +119,7 @@ function App(){
  const list=async()=>{
    try{
     if(!account||!wp)throw Error('Connect the NFT owner wallet first.');
-    if(!listId.trim()||!/^\\d+$/.test(listId.trim()))throw Error('Enter a valid numeric Token ID.');
+    if(!listId.trim()||!/^\d+$/.test(listId.trim()))throw Error('Enter a valid numeric Token ID.');
     if(!listPrice.trim()||!Number.isFinite(Number(listPrice))||Number(listPrice)<=0)throw Error('Enter a listing price greater than zero.');
     const c=await contracts(),n=c.n(selected),id=BigInt(listId.trim()),price=parseEther(listPrice.trim());
     setError('');setNotice('Checking NFT ownership and marketplace rules…');
