@@ -94,3 +94,11 @@ footer{border-top:1px solid #292b34;margin-top:45px;padding:25px 0;display:flex;
 .shell:has(.explore-page) .home-section-heading{display:flex!important}
 .shell:has(.explore-page) .home-section-heading h2{display:block!important}
 .shell:has(.explore-page) footer{margin-top:50px}
+
+/* Final cascade fix: explicitly show the first live on-chain listing section */
+.shell:has(.explore-page) .explore-page section.home-section:nth-of-type(n+1){display:block!important;visibility:visible!important;opacity:1!important}
+.shell:has(.explore-page) .explore-page section.home-section .home-listing-grid{display:grid!important;visibility:visible!important}
+.shell:has(.explore-page) .explore-page section.home-section .explore-empty{display:flex!important;visibility:visible!important;opacity:1!important;color:#666!important}
+.shell:has(.explore-page) .explore-page section.home-section .explore-empty b{color:#111!important}
+.shell:has(.explore-page) .explore-page section.home-section .explore-empty p{color:#666!important}
+.shell:has(.explore-page) .explore-page section.home-section .home-section-heading h2{color:#111!important}
