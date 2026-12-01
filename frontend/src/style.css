@@ -48,3 +48,38 @@ footer{border-top:1px solid #292b34;margin-top:45px;padding:25px 0;display:flex;
 .market-breadcrumb,.market-toolbar-create{display:none!important}
 .market-global-search{max-width:none;flex:1}
 @media(max-width:850px){.market-toolbar{padding-top:12px}.market-global-search{flex-basis:100%}}
+
+/* Minimal white Home: artwork listings only */
+.shell:has(.explore-page){background:#fff!important;color:#171717}
+.shell:has(.explore-page)>header{background:#fff!important;border-bottom:1px solid #eee!important;backdrop-filter:none!important;box-shadow:none!important}
+.shell:has(.explore-page) .brand{color:#111!important}
+.shell:has(.explore-page) .brand-accent{color:#555!important}
+.shell:has(.explore-page)>header nav,.shell:has(.explore-page) .profile-wrap,.shell:has(.explore-page) .refresh{display:none!important}
+.shell:has(.explore-page) .head-actions{margin-left:auto}
+.shell:has(.explore-page) .wallet{background:#fff!important;color:#111!important;border:1px solid #ddd!important}
+.shell:has(.explore-page) main{padding-top:8px}
+.shell:has(.explore-page) .home-category-nav,.shell:has(.explore-page) .home-hero,.shell:has(.explore-page) .home-stats-row,.shell:has(.explore-page) .home-section:nth-of-type(n+2),.shell:has(.explore-page) .home-bottom-banner{display:none!important}
+.shell:has(.explore-page) .home-section{margin:8px 0 36px}
+.shell:has(.explore-page) .home-section-heading{margin:0 0 16px;align-items:center}
+.shell:has(.explore-page) .home-section-heading small{display:none!important}
+.shell:has(.explore-page) .home-section-heading h2{font:600 24px 'DM Sans',sans-serif;color:#171717;letter-spacing:-.5px;margin:0}
+.shell:has(.explore-page) .home-section-heading p{display:none!important}
+.shell:has(.explore-page) .home-section-heading button{display:none!important}
+.shell:has(.explore-page) .home-listing-grid{grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.shell:has(.explore-page) .nft-card,.shell:has(.explore-page) .listing-card{background:#fff!important;border:1px solid #eee!important;border-radius:12px!important;box-shadow:none!important;color:#171717}
+.shell:has(.explore-page) .nft-card:hover,.shell:has(.explore-page) .listing-card:hover{transform:translateY(-2px);border-color:#ddd!important;box-shadow:0 8px 24px #0000000a!important}
+.shell:has(.explore-page) .nft-art,.shell:has(.explore-page) .listing-art{background:#f6f6f6!important}
+.shell:has(.explore-page) .nft-info,.shell:has(.explore-page) .listing-info{padding:12px!important}
+.shell:has(.explore-page) .nft-info small,.shell:has(.explore-page) .listing-info small,.shell:has(.explore-page) .nft-meta,.shell:has(.explore-page) .listing-price-row span{color:#777!important}
+.shell:has(.explore-page) .nft-info h3,.shell:has(.explore-page) .listing-info h3{color:#161616!important;font-size:14px!important}
+.shell:has(.explore-page) .listing-price-row{color:#111!important}
+.shell:has(.explore-page) .listing-price-row b{font-size:15px!important;color:#111!important}
+.shell:has(.explore-page) .card-buttons button{background:#fff!important;color:#222!important;border-color:#e5e5e5!important}
+.shell:has(.explore-page) .card-buttons .listing-buy{background:#171717!important;color:#fff!important;border-color:#171717!important}
+.shell:has(.explore-page) .explore-empty{background:#fff!important;border:1px solid #eee!important;color:#777!important}
+.shell:has(.explore-page) .explore-empty b{color:#111!important}
+.shell:has(.explore-page) .explore-empty p{color:#777!important}
+.shell:has(.explore-page) .explore-empty button{display:none!important}
+@media(max-width:1100px){.shell:has(.explore-page) .home-listing-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:850px){.shell:has(.explore-page) .home-listing-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.shell:has(.explore-page) .home-listing-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.shell:has(.explore-page) .home-section-heading h2{font-size:20px}}
