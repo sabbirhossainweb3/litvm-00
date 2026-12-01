@@ -144,7 +144,24 @@ function App(){
     await act(()=>n['safeTransferFrom(address,address,uint256,bytes)'](account,A.market,id,data));
    }catch(e){setError(e.shortMessage||e.reason||e.message||'Listing pre-check failed.');setNotice('')}
   };
- const buy=async id=>{let c=await contracts(),v=await c.m.listings(BigInt(id));await act(()=>c.m.buyNFT(BigInt(id),{value:v[3]}))};
+ const buy=async id=>{
+  try{
+   const c=await contracts(),listing=await c.m.listings(BigInt(id));
+   if(!listing[4])throw Error('This listing has already been sold or cancelled.');
+   if(listing[2].toLowerCase()===account.toLowerCase())throw Error('You cannot buy your own listing.');
+   setError('');setNotice('Confirm the purchase in MetaMask.');
+   const tx=await c.m.buyNFT(BigInt(id),{value:listing[3]});
+   setNotice('Purchase submitted · waiting for LiteForge confirmation…');
+   const receipt=await tx.wait();
+   if(!receipt||receipt.status!==1)throw Error('Purchase transaction failed.');
+   // The contract marks the listing inactive in the same atomic sale transaction.
+   // Remove it from the active marketplace immediately after confirmation.
+   setListings(current=>current.filter(item=>String(item.id)!==String(id)));
+   setActivity(current=>[{label:'NFT sold for '+fmt(listing[3]),by:account,tx:receipt.hash,block:Number(receipt.blockNumber)},...current]);
+   setNotice('Purchase confirmed. This NFT has been removed from active listings.');
+   await refresh();
+  }catch(e){setError(e.shortMessage||e.reason||e.message||'NFT purchase failed.');setNotice('')}
+ };
  const makeAuction=async()=>{try{if(!account||!wp)throw Error('Connect the NFT owner wallet first.');if(!/^\d+$/.test(String(auctionId).trim()))throw Error('Enter a valid numeric Token ID.');if(!reserve.trim()||!Number.isFinite(Number(reserve))||Number(reserve)<=0)throw Error('Enter a reserve price greater than zero.');const c=await contracts(),n=c.n(selected),id=BigInt(auctionId.trim()),price=parseEther(reserve.trim()),seconds=BigInt(duration);if(seconds<3600n||seconds>2592000n)throw Error('Auction duration must be between 1 hour and 30 days.');setError('');setNotice('Checking NFT ownership and auction rules…');const [owner,nftPaused,auctionPaused,approved,supported]=await Promise.all([n.ownerOf(id),n.paused(),c.u.paused(),c.u.isCollectionApproved(selected),c.u.supportsOneTransactionAuction()]);if(owner.toLowerCase()!==account.toLowerCase())throw Error('This wallet does not own Token #'+id+'. Select the correct collection and connect its owner wallet.');if(nftPaused)throw Error('This NFT collection is paused. Transfers are disabled by its contract.');if(auctionPaused)throw Error('The Auction contract is paused by its owner. Auctions cannot be created until it is unpaused.');if(!approved)throw Error('This collection is not approved by the Auction contract. The Auction owner must approve it or link the correct Collection Factory.');if(!supported)throw Error('This Auction contract does not support one-transaction auctions.');const data=AbiCoder.defaultAbiCoder().encode(['uint256','uint256'],[price,seconds]);setNotice('Checks passed. Confirm the NFT transfer in MetaMask to create the auction.');await act(()=>n['safeTransferFrom(address,address,uint256,bytes)'](account,A.auction,id,data));}catch(e){setError(e.shortMessage||e.reason||e.message||'Auction creation pre-check failed.');setNotice('')}};
  const bid=async id=>{let c=await contracts();await act(()=>c.u.placeBid(BigInt(id),{value:parseEther(bidValue[id]||'0')}))};
  const owned=nfts.filter(x=>account&&x.owner.toLowerCase()===account.toLowerCase()),visible=nfts.filter(x=>(x.name+' '+x.collection).toLowerCase().includes(query.toLowerCase()));
