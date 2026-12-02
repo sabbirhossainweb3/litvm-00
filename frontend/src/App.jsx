@@ -371,12 +371,14 @@ function App() {
     await transact("cancel-"+id,()=>c.market.cancelListing(BigInt(id)));
   };
   const list = async()=>{
-    if (!listToken || !listPrice || !/^\d+$/.test(listToken)) {setError("Select an NFT you own and enter a valid price.");return;}
-    const item = owned.find(n=>n.collection.toLowerCase()+":"+n.id===listToken);
-    if (!item) {setError("The selected token is not owned by this wallet.");return;}
-    const c=await contracts();
-    const price=parseEther(listPrice);
+    // listToken is a collection-address:tokenId key, not a numeric token ID.
+    const item = owned.find(n=>(n.collection.toLowerCase()+":"+n.id)===listToken);
+    if (!item) {setError("Select an NFT owned by the connected wallet.");return;}
+    if (!listPrice || !/^\d+(\.\d+)?$/.test(listPrice)) {setError("Enter a valid listing price in zkLTC.");return;}
+    let price;
+    try { price=parseEther(listPrice); } catch { setError("Enter a valid listing price in zkLTC."); return; }
     if (price<=0n) {setError("Price must be greater than zero.");return;}
+    const c=await contracts();
     const data=coder.encode(["uint256"],[price]);
     const nft=c.nft(item.collection);
     await transact("list",()=>nft["safeTransferFrom(address,address,uint256,bytes)"](account,ADDR.market,BigInt(item.id),data));
