@@ -122,6 +122,7 @@ function App() {
   const [toast,setToast] = useState("");
   const [search,setSearch] = useState("");
   const [collectionFilter,setCollectionFilter] = useState("all");
+  const [selectedCollection,setSelectedCollection] = useState("");
   const [sort,setSort] = useState("newest");
   const [modal,setModal] = useState("");
   const [chosen,setChosen] = useState(null);
@@ -157,6 +158,8 @@ function App() {
     return rows;
   },[listings,collectionFilter,search,sort]);
   const currentCollection = useMemo(()=>collections.find(c=>c.address.toLowerCase()===collectionFilter.toLowerCase()),[collections,collectionFilter]);
+  const selectedCollectionData = useMemo(()=>collections.find(c=>c.address.toLowerCase()===selectedCollection.toLowerCase()),[collections,selectedCollection]);
+  const selectedCollectionNfts = useMemo(()=>nfts.filter(n=>n.collection.toLowerCase()===selectedCollection.toLowerCase()),[nfts,selectedCollection]);
 
   const connect = async () => {
     try {
@@ -485,7 +488,7 @@ function App() {
     </article>
   );
   const CollectionCard = ({item})=>(
-    <button className="collection-card" onClick={()=>{setCollectionFilter(item.address);setPage("Marketplace");}}>
+    <button className="collection-card" onClick={()=>{setSelectedCollection(item.address);setPage("Collection");}}>
       <div className="collection-cover">{item.image?<img src={item.image} alt={item.name}/>:<div className="art-placeholder"><Sparkles size={30}/></div>}<span>{item.symbol}</span></div>
       <div className="collection-card-body"><h3>{item.name}</h3><p>{item.totalMinted||0} minted · {item.maxSupply||"—"} supply</p><small>{short(item.address)}</small></div>
     </button>
@@ -546,6 +549,12 @@ function App() {
       {page==="Collections" && <section><div className="section-heading"><div><span className="eyebrow">FACTORY REGISTERED</span><h1>Collections</h1><p>Collections discovered from the deployed Collection Factory and primary NFT contract.</p></div></div>
         <div className="collection-grid">{collections.map(c=><CollectionCard item={c} key={c.address}/>)}</div>
         {!collections.length&&<div className="empty-state"><Grid2X2 size={32}/><h2>No collections found</h2><p>Collection records are read from the Factory contract.</p></div>}
+      </section>}
+
+      {page==="Collection" && <section>
+        <div className="section-heading"><div><span className="eyebrow">COLLECTION DETAILS</span><h1>{selectedCollectionData?.name || "Collection"}</h1><p>{selectedCollectionData?.symbol || ""} · {selectedCollectionNfts.length} minted NFTs · {selectedCollectionData?.maxSupply || "—"} supply</p></div><button className="button-quiet" onClick={()=>setPage("Collections")}><ArrowLeft size={15}/> Back to collections</button></div>
+        <div className="collection-detail-meta"><span>Contract: {short(selectedCollectionData?.address || selectedCollection)}</span><a href={EXPLORER+"/address/"+(selectedCollectionData?.address || selectedCollection)} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></div>
+        {selectedCollectionNfts.length ? <div className="nft-grid">{selectedCollectionNfts.map(nft=>{const listing=listings.find(l=>l.collection.toLowerCase()===nft.collection.toLowerCase() && l.tokenId===nft.id);const item=listing?{...nft,...listing,tokenId:nft.id}:nft;return <NFTCard item={item} listed={!!listing} key={nft.collection+":"+nft.id}/>;})}</div> : <div className="empty-state"><ImagePlus size={32}/><h2>No minted NFTs found</h2><p>This collection has no readable minted token records yet.</p></div>}
       </section>}
 
       {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Events fetched from LiteForge Explorer and decoded using the deployed contract ABIs.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
