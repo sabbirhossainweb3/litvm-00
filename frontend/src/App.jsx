@@ -183,6 +183,8 @@ function App() {
       const signer = await provider.getSigner();
       setWallet(provider);
       setAccount(await signer.getAddress());
+      // Re-scan ownerOf after wallet connection so My NFTs reflects the connected buyer immediately.
+      refresh().catch(e=>console.warn("Post-connect ownership refresh failed",e));
     } catch(e) { setError(e.shortMessage || e.message || "Wallet connection failed."); }
   };
   const contracts = async () => {
@@ -299,7 +301,7 @@ function App() {
           ...cols.map(c=>[c.address,NFT_ABI,"NFTMinted","Minted NFT"]),
           [ADDR.factory,FACTORY_ABI,"CollectionCreated","Created collection"],
           [ADDR.market,MARKET_ABI,"NFTListed","Listed NFT"],
-          [ADDR.market,MARKET_ABI,"NFTSold","Purchased NFT"],
+          [ADDR.market,MARKET_ABI,"NFTSold","NFT Sold"],
           [ADDR.market,MARKET_ABI,"ListingCancelled","Cancelled listing"],
           [ADDR.auction,AUCTION_ABI,"AuctionCreated","Created auction"],
           [ADDR.auction,AUCTION_ABI,"BidPlaced","Placed bid"],
@@ -311,10 +313,13 @@ function App() {
           try {
             const iface = new Contract(address,abi,rpc).interface;
             const rows = await readLogs(address,iface,eventName);
-            return rows.map(row=>({
-              label,tx:row.tx,block:row.block,
-              detail:row.parsed.args?.to?.toString?.() || row.parsed.args?.buyer?.toString?.() || row.parsed.args?.seller?.toString?.() || row.parsed.args?.bidder?.toString?.() || row.parsed.args?.winner?.toString?.() || ""
-            }));
+            return rows.map(row=>{
+              const args=row.parsed.args || {};
+              const detail=eventName==="NFTSold"
+                ? "Buyer "+(args.buyer || "—")+" · Seller "+(args.seller || "—")+" · Price "+(args.price!=null?fmt(args.price)+" zkLTC":"—")
+                : (args.to?.toString?.() || args.buyer?.toString?.() || args.seller?.toString?.() || args.bidder?.toString?.() || args.winner?.toString?.() || "");
+              return {label,tx:row.tx,block:row.block,detail};
+            });
           } catch(e) {
             console.warn("Activity event unavailable",eventName,e);
             return [];
@@ -572,7 +577,7 @@ function App() {
       </section>}
 
       {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Events fetched from LiteForge Explorer and decoded using the deployed contract ABIs.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
-        <div className="activity-list">{events.map((e,i)=><div className="activity-item" key={e.tx+":"+i}><span className="activity-icon"><Activity size={17}/></span><div><b>{e.label}</b><small>{e.detail?short(e.detail)+" · ":""}Block {e.block}</small></div><a href={EXPLORER+"/tx/"+e.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div>
+        <div className="activity-list">{events.map((e,i)=><div className="activity-item" key={e.tx+":"+i}><span className="activity-icon"><Activity size={17}/></span><div><b>{e.label}</b><small>{e.detail?e.detail+" · ":""}Block {e.block}</small></div><a href={EXPLORER+"/tx/"+e.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div>
         {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>The Explorer did not return matching contract events. Listings and ownership are still read directly from contract state.</p></div>}
       </section>}
 
