@@ -88,16 +88,24 @@ async function metadata(uri) {
 }
 async function readLogs(address, iface, eventName) {
   const topic = iface.getEvent(eventName).topicHash;
-  const url = EXPLORER+"/api/v2/addresses/"+address+"/logs?topic="+topic;
-  const response = await fetch(url, { headers:{Accept:"application/json"}, cache:"no-store" });
-  if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
-  const data = await response.json();
-  return (data.items || []).flatMap((item) => {
-    try {
-      const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
-      return [{ parsed, tx:item.transaction_hash, block:Number(item.block_number) }];
-    } catch { return []; }
-  });
+  let cursor = null;
+  const out = [];
+  for (let page=0; page<100; page++) {
+    const params = new URLSearchParams({topic});
+    if (cursor) for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
+    const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs?"+params.toString(), {headers:{Accept:"application/json"},cache:"no-store"});
+    if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
+    const data = await response.json();
+    for (const item of data.items || []) {
+      try {
+        const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
+        out.push({parsed,tx:item.transaction_hash,block:Number(item.block_number)});
+      } catch {}
+    }
+    cursor = data.next_page_params;
+    if (!cursor || !(data.items || []).length) return out;
+  }
+  throw new Error("Explorer event pagination exceeded 100 pages.");
 }
 function App() {
   const [page,setPage] = useState("Discover");
@@ -135,6 +143,7 @@ function App() {
   const [mobileNav,setMobileNav] = useState(false);
   
   const lock = useRef(false);
+  const refreshAgain = useRef(false);
 
   const owned = useMemo(()=>nfts.filter(n=>account && n.owner.toLowerCase()===account.toLowerCase()),[nfts,account]);
   const visibleListings = useMemo(()=>{
@@ -186,7 +195,7 @@ function App() {
     };
   };
   const refresh = useCallback(async()=>{
-    if(lock.current) return;
+    if(lock.current){refreshAgain.current=true;return;}
     lock.current = true;
     setLoading(true);
     setError("");
@@ -282,6 +291,7 @@ function App() {
       const activity = [];
       const sources = [
         ...cols.map(c=>[c.address,NFT_ABI,"NFTMinted","Minted NFT"]),
+        [ADDR.factory,FACTORY_ABI,"CollectionCreated","Created collection"],
         [ADDR.market,MARKET_ABI,"NFTListed","Listed NFT"],
         [ADDR.market,MARKET_ABI,"NFTSold","Purchased NFT"],
         [ADDR.market,MARKET_ABI,"ListingCancelled","Cancelled listing"],
@@ -305,6 +315,7 @@ function App() {
     } finally {
       setLoading(false);
       lock.current = false;
+      if(refreshAgain.current){refreshAgain.current=false;setTimeout(()=>refresh(),250);}
     }
   },[]);
   useEffect(()=>{
@@ -438,7 +449,7 @@ function App() {
     setReserve("");setDuration("86400");setModal("auction");
   };
   const copy = async(text)=>{try{await navigator.clipboard.writeText(text);setToast("Copied to clipboard.");}catch{setError("Clipboard access was not available.");}};
-  const nav = ["Discover","Marketplace","Auctions","Collections","Activity","Create"];
+  const nav = ["Discover","Marketplace","Auctions","Collections","Activity","My NFTs","Create"];
   const activeAuctions = auctions.filter(a=>a.end>Date.now()/1000);
   const expiredAuctions = auctions.filter(a=>a.end<=Date.now()/1000);
   const [withdrawable,setWithdrawable] = useState(0n);
