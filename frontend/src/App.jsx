@@ -1,190 +1,583 @@
-import React,{useCallback,useEffect,useRef,useState} from 'react';
-import {AbiCoder,BrowserProvider,Contract,JsonRpcProvider,formatEther,parseEther} from 'ethers';
-import {Wallet,Search,Plus,Grid2X2,Gavel,Activity,Image as ImageIcon,RefreshCw,ExternalLink,ArrowUpRight,ShoppingBag,AlertCircle,CheckCircle2,UserRound,Copy,LogOut,MessageCircle} from 'lucide-react';
-import './style.css';
-import { supabase } from './lib/supabase.js';
-import {Community,ProfilePage} from './Community.jsx';
-const chain=4441n, rpcUrl=import.meta.env.VITE_LITFORGE_RPC_URL||'https://rpc.testnet.liteforge.zeeve.net/', explorer=import.meta.env.VITE_LITFORGE_EXPLORER||'https://explorer.testnet.liteforge.zeeve.net';
-const A={nft:import.meta.env.VITE_LITVERSE_NFT_ADDRESS||'0xbf076fe848CE7Bf9864Ccf33Ae1A7EBb7ef697b6',market:import.meta.env.VITE_LITVERSE_MARKETPLACE_ADDRESS||'0x9914F5f46dd37Bf5F5a54b2B1eB7618c4897D3c4',auction:import.meta.env.VITE_LITVERSE_AUCTION_ADDRESS||'0x074CD851A0C05A4B8bbfBAC790bA5ca3E77725C2',factory:import.meta.env.VITE_LITVERSE_FACTORY_ADDRESS||'0x8c0CDdFF0154042a3A9E16f68Ac71C46cD2DA1ea'};
-const N=['function name() view returns(string)','function symbol() view returns(string)','function owner() view returns(address)','function maxSupply() view returns(uint256)','function mintPrice() view returns(uint256)','function walletLimit() view returns(uint256)','function saleStartTime() view returns(uint256)','function totalMinted() view returns(uint256)','function revealed() view returns(bool)','function setReveal(bool)','function paused() view returns(bool)','function walletMinted(address) view returns(uint256)','function publicMint(uint256) payable','function setTokenURI(uint256,string)','function tokenURI(uint256) view returns(string)','function collectionMetadataURI() view returns(string)','function ownerOf(uint256) view returns(address)','function setApprovalForAll(address,bool)','function isApprovedForAll(address,address) view returns(bool)','function safeTransferFrom(address,address,uint256,bytes)','event NFTMinted(address indexed to,uint256 indexed tokenId)'];
-const M=['function cancelListing(uint256)','function nextListingId() view returns(uint256)','function listings(uint256) view returns(address,uint256,address,uint256,bool)','function listNFT(address,uint256,uint256)','function supportsOneTransactionListing() view returns(bool)','function buyNFT(uint256) payable','function cancelListing(uint256)','function isCollectionApproved(address) view returns(bool)','function platformFeeBps() view returns(uint256)','function paused() view returns(bool)','event NFTListed(uint256 indexed listingId,address indexed nftContract,uint256 indexed tokenId,address seller,uint256 price)','event NFTSold(uint256 indexed listingId,address buyer,address seller,uint256 price)','event ListingCancelled(uint256 indexed listingId)'];
-const U=['function paused() view returns(bool)','function isCollectionApproved(address) view returns(bool)','function supportsOneTransactionAuction() view returns(bool)','function nextAuctionId() view returns(uint256)','function auctions(uint256) view returns(address,uint256,address,uint256,uint256,address,uint256,bool,bool)','function createAuction(address,uint256,uint256,uint256) returns(uint256)','function placeBid(uint256) payable','function finalizeAuction(uint256)','function claimNFT(uint256)','function cancelAuction(uint256)','function pendingWithdrawals(address) view returns(uint256)','function withdraw()','event AuctionCreated(uint256 indexed auctionId,address indexed nftContract,uint256 indexed tokenId,address seller,uint256 reservePrice,uint256 endTime)','event BidPlaced(uint256 indexed auctionId,address indexed bidder,uint256 amount)','event AuctionFinalized(uint256 indexed auctionId,address winner,uint256 winningBid)','event NFTClaimed(uint256 indexed auctionId,address winner)','event AuctionCancelled(uint256 indexed auctionId)'];
-const F=['function collectionCount() view returns(uint256)','function collections(uint256) view returns(address,address,string,string,uint256)','function createCollection((string name,string symbol,uint256 maxSupply,uint256 mintPrice,uint256 walletLimit,uint256 saleStartTime,string hiddenMetadataURI) config)','function createCollectionWithSaleEnd((string name,string symbol,uint256 maxSupply,uint256 mintPrice,uint256 walletLimit,uint256 saleStartTime,uint256 saleEndTime,string metadataURI,string hiddenMetadataURI) config) returns(address)','event CollectionCreated(uint256 indexed collectionId,address indexed collectionAddress,address indexed creator,string name,string symbol)'];
-const provider=new JsonRpcProvider(rpcUrl,{chainId:4441,name:'LiteForge'});
-const fmt=x=>{try{return Number(formatEther(x)).toLocaleString(undefined,{maximumFractionDigits:4})+' zkLTC'}catch{return '—'}};
-const short=x=>x?x.slice(0,6)+'…'+x.slice(-4):'—';
-const localDateTime=d=>{const x=new Date(d.getTime()-d.getTimezoneOffset()*60000);return x.toISOString().slice(0,16)};
-const symbolFromName=value=>value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,8)||'LITNFT';
-const ipfsPath=u=>{const value=String(u||'').trim();if(!value)return '';if(value.startsWith('ipfs://')){const path=value.slice(7);return path.startsWith('ipfs/')?path.slice(5):path}if(value.startsWith('https://')||value.startsWith('http://')){try{const path=new URL(value).pathname;const marker='/ipfs/';const index=path.indexOf(marker);return index>=0?path.slice(index+marker.length):''}catch{return ''}}return value};
-const gateway=u=>{const value=String(u||'').trim();if(!value)return '';if(value.startsWith('ipfs://'))return 'https://dweb.link/ipfs/'+ipfsPath(value);if(value.startsWith('ar://'))return 'https://arweave.net/'+value.slice(5);return value};
-const ipfsGateways=u=>{const path=ipfsPath(u);return path?['https://dweb.link/ipfs/'+path,'https://cloudflare-ipfs.com/ipfs/'+path,'https://ipfs.io/ipfs/'+path]:[gateway(u)]};
-function retryArtwork(e,uri){const image=e.currentTarget;const urls=ipfsGateways(uri);const next=Number(image.dataset.gatewayIndex||0)+1;if(next<urls.length){image.dataset.gatewayIndex=String(next);image.src=urls[next]}else{image.style.display='none'}}
-async function logs(address,topic,latest){const base=explorer.replace(/\/$/,'')+'/api/v2/addresses/'+address+'/logs';let out=[],cursor=null;for(let page=0;page<100;page++){const params=new URLSearchParams({topic});if(cursor)for(const [k,v] of Object.entries(cursor))params.set(k,String(v));let body,lastError;for(let attempt=0;attempt<3;attempt++){try{const response=await fetch(base+'?'+params.toString(),{headers:{Accept:'application/json'},cache:'no-store'});if(!response.ok)throw Error('Explorer history API returned HTTP '+response.status);body=await response.json();lastError=null;break}catch(e){lastError=e;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)))}}if(lastError)throw lastError;for(const item of body.items||[]){if(!item.topics?.length)continue;out.push({topics:item.topics,data:item.data||'0x',transactionHash:item.transaction_hash,blockNumber:Number(item.block_number)})}cursor=body.next_page_params;if(!cursor||!(body.items||[]).length)return out}throw Error('Explorer history pagination exceeded 100 pages; results may be incomplete.')}
-async function meta(uri){try{const raw=String(uri||'').trim();if(raw.startsWith('data:')){const payload=raw.slice(raw.indexOf(',')+1);const decoded=raw.includes(';base64,')?atob(payload):decodeURIComponent(payload);return JSON.parse(decoded)}for(const url of ipfsGateways(raw)){try{const r=await fetch(url,{headers:{Accept:'application/json'}});if(r.ok){const value=await r.json();if(value&&typeof value==='object')return value}}catch{}}return null}catch{return null}}
-function App(){
- const refreshBusy=useRef(false);
- const [account,setAccount]=useState(''),[wp,setWp]=useState(null),[tab,setTab]=useState('Explore'),[selected,setSelected]=useState(A.nft),[collections,setCollections]=useState([]),[nfts,setNfts]=useState([]),[listings,setListings]=useState([]),[auctions,setAuctions]=useState([]),[activity,setActivity]=useState([]),[stats,setStats]=useState([0,0,0,0]),[loading,setLoading]=useState(false),[profileOpen,setProfileOpen]=useState(false),[detailNFT,setDetailNFT]=useState(null),[selectedCollection,setSelectedCollection]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[query,setQuery]=useState('');
- const [marketCollection,setMarketCollection]=useState('all'),[marketSort,setMarketSort]=useState('newest'),[marketView,setMarketView]=useState('grid'),[qty,setQty]=useState('1'),[token,setToken]=useState(''),[uri,setUri]=useState(''),[uriId,setUriId]=useState(''),[name,setName]=useState(''),[symbol,setSymbol]=useState(''),[supply,setSupply]=useState('1000'),[price,setPrice]=useState('0.01'),[limit,setLimit]=useState('5'),[start,setStart]=useState('0'),[hidden,setHidden]=useState('ipfs://'),[listId,setListId]=useState(''),[listPrice,setListPrice]=useState(''),[auctionId,setAuctionId]=useState(''),[reserve,setReserve]=useState(''),[duration,setDuration]=useState('86400'),[bidValue,setBidValue]=useState({}),[createMenuOpen,setCreateMenuOpen]=useState(false),[showAuctionCreate,setShowAuctionCreate]=useState(false),[showListingModal,setShowListingModal]=useState(false);
- const [imageFile,setImageFile]=useState(null),[imagePreview,setImagePreview]=useState(''),[metaTitle,setMetaTitle]=useState(''),[metaDescription,setMetaDescription]=useState(''),[uploading,setUploading]=useState(false);
- const [startDate,setStartDate]=useState(()=>localDateTime(new Date(Date.now()+5*60*1000))),[endDate,setEndDate]=useState(()=>localDateTime(new Date(Date.now()+24*60*60*1000)));
- const connect=async()=>{try{if(!window.ethereum)throw Error('MetaMask not detected');let p=new BrowserProvider(window.ethereum);await p.send('eth_requestAccounts',[]);let n=await p.getNetwork();if(n.chainId!==chain){try{await window.ethereum.request({method:'wallet_switchEthereumChain',params:[{chainId:'0x1159'}]})}catch(e){if(e.code!==4902)throw e;await window.ethereum.request({method:'wallet_addEthereumChain',params:[{chainId:'0x1159',chainName:'LiteForge',nativeCurrency:{name:'zkLTC',symbol:'zkLTC',decimals:18},rpcUrls:[rpcUrl],blockExplorerUrls:[explorer]}]})}p=new BrowserProvider(window.ethereum)}setWp(p);setAccount(await (await p.getSigner()).getAddress());setError('')}catch(e){setError(e.shortMessage||e.message)}};
- const contracts=async()=>{if(!wp||!account)throw Error('Connect wallet first');if((await wp.getNetwork()).chainId!==chain)throw Error('Switch to LiteForge chain 4441');let s=await wp.getSigner();return {n:a=>new Contract(a,N,s),m:new Contract(A.market,M,s),u:new Contract(A.auction,U,s),f:new Contract(A.factory,F,s)}};
- const refresh=useCallback(async()=>{
-  if(refreshBusy.current)return;refreshBusy.current=true;
-  setLoading(true);setError('');const loadingTimer=setTimeout(()=>setLoading(false),12000);
-  try{
-   for(const [label,address] of Object.entries(A)){const code=await provider.getCode(address);if(code==='0x')throw Error(label+' contract code not found at '+address)}
-   const latest=await provider.getBlockNumber(),factory=new Contract(A.factory,F,provider),market=new Contract(A.market,M,provider),auction=new Contract(A.auction,U,provider);
-   const count=Number(await factory.collectionCount()),cols=[{address:A.nft,name:await new Contract(A.nft,N,provider).name(),symbol:await new Contract(A.nft,N,provider).symbol()}];
-   for(let id=1;id<=count;id++){try{const c=await factory.collections(id),address=c[0];if(address&&address!=='0x0000000000000000000000000000000000000000'&&!cols.some(x=>x.address.toLowerCase()===address.toLowerCase()))cols.push({address,creator:c[1],name:c[2],symbol:c[3]})}catch(e){console.warn('Collection read failed',id,e)}}
-   const items=[],acts=[],ls=[],as=[];
-   for(const c of cols){try{const nft=new Contract(c.address,N,provider),total=Number(await nft.totalMinted());c.totalMinted=total;c.maxSupply=Number(await nft.maxSupply().catch(()=>0));const collectionUri=await nft.collectionMetadataURI().catch(()=>''),collectionMd=collectionUri?await meta(collectionUri):null;c.image=gateway(collectionMd?.image||collectionMd?.image_url||collectionMd?.imageUrl||collectionMd?.animation_url||'');c.description=collectionMd?.description||'';c.externalUrl=collectionMd?.external_url||'';for(let id=1;id<=total;id++){try{const [owner,tokenUri]=await Promise.all([nft.ownerOf(id),nft.tokenURI(id)]);const tokenMd=await meta(tokenUri);const md={...(collectionMd||{}),...(tokenMd||{}),image:tokenMd?.image||tokenMd?.image_url||tokenMd?.imageUrl||tokenMd?.animation_url||collectionMd?.image||collectionMd?.image_url||collectionMd?.imageUrl||collectionMd?.animation_url||''};items.push({collection:c.address,id:String(id),owner,name:tokenMd?.name||collectionMd?.name||c.name+' #'+id,description:tokenMd?.description||collectionMd?.description||'',image:gateway(md.image),uri:tokenUri})}catch(e){console.warn('NFT read failed',c.address,id,e)}}}catch(e){console.warn('Collection scan failed',c.address,e)}}
-   for(const c of cols){try{const nft=new Contract(c.address,N,provider);for(const l of await logs(c.address,nft.interface.getEvent('NFTMinted').topicHash,latest)){try{const p=nft.interface.parseLog(l);acts.push({label:'NFT #'+p.args.tokenId+' minted',by:p.args.to,tx:l.transactionHash,block:l.blockNumber})}catch{}}}catch(e){console.warn('NFT mint history unavailable',c.address,e)}}
-    setCollections(cols);
-   try{for(const l of await logs(A.market,market.interface.getEvent('NFTListed').topicHash,latest)){const p=market.interface.parseLog(l);acts.push({label:'NFT listed',by:p.args.seller,tx:l.transactionHash,block:l.blockNumber})}}catch(e){console.warn('Listing activity logs unavailable',e)}
-   try{const next=Number(await market.nextListingId());for(let id=1;id<next;id++){try{const v=await market.listings(id);if(v[4]){const n=items.find(x=>x.collection.toLowerCase()===v[0].toLowerCase()&&x.id===v[1].toString());ls.push({id:String(id),collection:v[0],token:v[1].toString(),seller:v[2],price:v[3],name:n?.name||'NFT #'+v[1],image:n?.image||''})}}catch(e){console.warn('Listing read failed',id,e)}}}catch(e){console.warn('On-chain listing count unavailable',e)}
-   try{for(const l of await logs(A.auction,auction.interface.getEvent('AuctionCreated').topicHash,latest)){const p=auction.interface.parseLog(l);acts.push({label:'Auction #'+p.args.auctionId+' created',by:p.args.seller,tx:l.transactionHash,block:l.blockNumber})}}catch(e){console.warn('Auction activity logs unavailable',e)}
-   try{const next=Number(await auction.nextAuctionId()),now=Math.floor(Date.now()/1000);for(let id=1;id<next;id++){try{const v=await auction.auctions(id);if(v[2]!=='0x0000000000000000000000000000000000000000'&&!v[7]&&!v[8]){const n=items.find(x=>x.collection.toLowerCase()===v[0].toLowerCase()&&x.id===v[1].toString());as.push({id:String(id),collection:v[0],token:v[1].toString(),seller:v[2],reserve:v[3],bid:v[4],bidder:v[5],end:v[6],finalized:v[7],claimed:v[8],name:n?.name||'NFT #'+v[1],image:n?.image||''})}}catch(e){console.warn('Auction read failed',id,e)}}}catch(e){console.warn('On-chain auction count unavailable',e)}
-   try{for(const l of await logs(A.market,market.interface.getEvent('NFTSold').topicHash,latest)){const p=market.interface.parseLog(l);acts.push({label:'NFT sold for '+fmt(p.args.price),by:p.args.buyer,tx:l.transactionHash,block:l.blockNumber})}}catch(e){console.warn('Sale logs unavailable',e)}
-    try{for(const l of await logs(A.market,market.interface.getEvent('ListingCancelled').topicHash,latest)){const p=market.interface.parseLog(l);acts.push({label:'Listing #'+p.args.listingId+' cancelled',by:'',tx:l.transactionHash,block:l.blockNumber})}}catch(e){console.warn('Listing cancellation history unavailable',e)}
-    try{for(const l of await logs(A.auction,auction.interface.getEvent('BidPlaced').topicHash,latest)){const p=auction.interface.parseLog(l);acts.push({label:'Bid placed · '+fmt(p.args.amount),by:p.args.bidder,tx:l.transactionHash,block:l.blockNumber})}}catch(e){console.warn('Bid history unavailable',e)}
-    try{for(const l of await logs(A.auction,auction.interface.getEvent('AuctionFinalized').topicHash,latest)){const p=auction.interface.parseLog(l);acts.push({label:'Auction #'+p.args.auctionId+' finalized · '+fmt(p.args.winningBid),by:p.args.winner,tx:l.transactionHash,block:l.blockNumber})}}catch(e){console.warn('Auction finalization history unavailable',e)}
-    try{for(const l of await logs(A.auction,auction.interface.getEvent('NFTClaimed').topicHash,latest)){const p=auction.interface.parseLog(l);acts.push({label:'Auction #'+p.args.auctionId+' NFT claimed',by:p.args.winner,tx:l.transactionHash,block:l.blockNumber})}}catch(e){console.warn('Auction claim history unavailable',e)}
-    try{for(const l of await logs(A.auction,auction.interface.getEvent('AuctionCancelled').topicHash,latest)){const p=auction.interface.parseLog(l);acts.push({label:'Auction #'+p.args.auctionId+' cancelled',by:'',tx:l.transactionHash,block:l.blockNumber})}}catch(e){console.warn('Auction cancellation history unavailable',e)}
-   acts.sort((x,y)=>y.block-x.block);setNfts(items);setListings(ls);setAuctions(as);setActivity(acts);let minted=0;for(const c of cols){try{minted+=Number(await new Contract(c.address,N,provider).totalMinted())}catch{}}setStats([minted,cols.length,ls.length,as.filter(a=>Number(a.end)>Math.floor(Date.now()/1000)).length]);setNotice('NFTs loaded from on-chain collection records.');
-  }catch(e){setError('Live data unavailable: '+(e.shortMessage||e.message))}finally{clearTimeout(loadingTimer);setLoading(false);refreshBusy.current=false}
- },[]);
- useEffect(()=>{refresh();const timer=setInterval(()=>{if(document.visibilityState==='visible')refresh()},45000);const onVisible=()=>{if(document.visibilityState==='visible')refresh()};document.addEventListener('visibilitychange',onVisible);return()=>{clearInterval(timer);document.removeEventListener('visibilitychange',onVisible)}},[refresh]);useEffect(()=>{if(!window.ethereum)return;const reset=()=>{setAccount('');setWp(null)};window.ethereum.on?.('accountsChanged',reset);window.ethereum.on?.('chainChanged',reset);return()=>{window.ethereum.removeListener?.('accountsChanged',reset);window.ethereum.removeListener?.('chainChanged',reset)}},[]);
- const act=async(fn)=>{try{setError('');setNotice('Confirm the transaction in your wallet.');let tx=await fn();setNotice('Submitted '+short(tx.hash)+' · waiting for confirmation');await tx.wait();setNotice('Transaction confirmed on LiteForge.');await refresh()}catch(e){setError(e.shortMessage||e.reason||e.message)}};
- const mint=async()=>{let c=await contracts(),n=c.n(selected),[p,paused]=await Promise.all([n.mintPrice(),n.paused()]);if(paused)throw Error('This NFT contract is paused. Minting is disabled.');await act(()=>n.publicMint(BigInt(qty),{value:p*BigInt(qty)}))};
- const create=async()=>{let c=await contracts();await act(()=>c.f.createCollection({name,symbol,maxSupply:BigInt(supply),mintPrice:parseEther(price),walletLimit:BigInt(limit),saleStartTime:BigInt(start||0),hiddenMetadataURI:hidden}))};
- const createNFT=async()=>{
-  try{
-   if(!account||!wp)throw Error('Connect your wallet first.');
-   if(!name.trim()||!imageFile)throw Error('Enter an NFT name and choose an image.');
-   const startTs=Math.floor(new Date(startDate).getTime()/1000),endTs=Math.floor(new Date(endDate).getTime()/1000),now=Math.floor(Date.now()/1000);
-   if(!Number.isFinite(startTs)||!Number.isFinite(endTs)||startTs<now-30||endTs<=startTs)throw Error('Choose a valid mint start and end date. End date must be after start date.');
-   const supplyValue=BigInt(supply),limitValue=BigInt(limit);
-   if(supplyValue<1n||limitValue<1n||limitValue>supplyValue)throw Error('Supply and wallet limit must be valid. Wallet limit cannot exceed total supply.');
-   const mintValue=parseEther(price);
-   if(mintValue<0n)throw Error('Mint price cannot be negative.');
-   setUploading(true);setError('');setNotice('Sign the wallet authentication message to upload your NFT artwork.');
-   const {data:authData,error:authError}=await supabase.auth.signInWithWeb3({chain:'ethereum',statement:'I authorize LitBazaar to upload NFT artwork and metadata for the NFT I am creating.'});
-   if(authError)throw authError;
-   const userId=authData.user?.id||authData.session?.user?.id;
-   if(!userId)throw Error('Wallet authentication did not return a user session.');
-   const safeName=imageFile.name.replace(/[^a-zA-Z0-9._-]/g,'-').slice(-80)||'nft-image';
-   const imagePath=userId+'/images/'+crypto.randomUUID()+'-'+safeName;
-   setNotice('Uploading NFT image…');
-   const {error:imageError}=await supabase.storage.from('nft-media').upload(imagePath,imageFile,{cacheControl:'31536000',upsert:false,contentType:imageFile.type});
-   if(imageError)throw imageError;
-   const imageUrl=supabase.storage.from('nft-media').getPublicUrl(imagePath).data.publicUrl;
-   const metadata={name:name.trim(),description:metaDescription.trim(),image:imageUrl};
-   const metadataPath=userId+'/metadata/'+crypto.randomUUID()+'.json';
-   const metadataBlob=new Blob([JSON.stringify(metadata,null,2)],{type:'application/json'});
-   const {error:metadataError}=await supabase.storage.from('nft-media').upload(metadataPath,metadataBlob,{cacheControl:'31536000',upsert:false,contentType:'application/json'});
-   if(metadataError)throw metadataError;
-   const metadataUrl=supabase.storage.from('nft-media').getPublicUrl(metadataPath).data.publicUrl;
-   const c=await contracts(),factory=c.f;
-   const collectionName=name.trim()+' Collection',symbolValue=symbolFromName(name);
-   setNotice('Confirm transaction 1 of 3: create your NFT collection.');
-   const createTx=await factory.createCollectionWithSaleEnd({name:collectionName,symbol:symbolValue,maxSupply:supplyValue,mintPrice:mintValue,walletLimit:limitValue,saleStartTime:BigInt(startTs),saleEndTime:BigInt(endTs),metadataURI:metadataUrl,hiddenMetadataURI:'ipfs://hidden.json'});
-   const createReceipt=await createTx.wait();
-   if(!createReceipt||createReceipt.status!==1)throw Error('Collection creation transaction failed.');
-   let collectionAddress='';
-   for(const log of createReceipt.logs){try{const parsed=factory.interface.parseLog(log);if(parsed?.name==='CollectionCreated'){collectionAddress=parsed.args.collectionAddress;break}}catch{}}
-   if(!collectionAddress)throw Error('Collection was created but its address could not be read from the transaction receipt.');
-   const nft=new Contract(collectionAddress,N,await wp.getSigner());
-   setNotice('Collection created. Confirm transaction 2 of 3: mint your first NFT.');
-   const mintTx=await nft.publicMint(1n,{value:mintValue});
-   const mintReceipt=await mintTx.wait();
-   if(!mintReceipt||mintReceipt.status!==1)throw Error('Collection was created, but the first NFT mint failed.');
-   let mintedId='';
-   for(const log of mintReceipt.logs){try{const parsed=nft.interface.parseLog(log);if(parsed?.name==='NFTMinted'){mintedId=parsed.args.tokenId.toString();break}}catch{}}
-   if(!mintedId)throw Error('NFT minted, but the token ID could not be read.');
-   setNotice('NFT minted. Confirm transaction 3 of 4: attach the Supabase metadata URL to this NFT.');
-   const uriTx=await nft.setTokenURI(BigInt(mintedId),metadataUrl);
-   const uriReceipt=await uriTx.wait();
-   if(!uriReceipt||uriReceipt.status!==1)throw Error('NFT minted, but saving its metadata URI failed. Your artwork remains safely stored in Supabase.');
-   setNotice('NFT metadata saved. Confirm transaction 4 of 4: reveal the collection.');
-   const revealTx=await nft.setReveal(true);await revealTx.wait();
-   setSelected(collectionAddress);setUriId(mintedId);setImageFile(null);setImagePreview('');
-   setNotice('Success! NFT #'+mintedId+' metadata and artwork are linked on LiteForge.');
-   await refresh();setTab('My NFTs');
-  }catch(e){setError(e.shortMessage||e.reason||e.message||'NFT creation failed.');}
-  finally{setUploading(false)}
- };
- const setTokenUri=async()=>{let c=await contracts();await act(()=>c.n(selected).setTokenURI(BigInt(uriId),uri))};
- const chooseImage=e=>{const file=e.target.files?.[0];if(!file)return;if(!file.type.startsWith('image/')){setError('Please choose an image file.');return}if(file.size>10*1024*1024){setError('Image must be 10 MB or smaller.');return}if(!['image/jpeg','image/png','image/webp','image/gif','image/avif'].includes(file.type)){setError('Use JPG, PNG, WEBP, GIF or AVIF image.');return}setImageFile(file);setImagePreview(URL.createObjectURL(file));setError('');if(!name.trim()){const suggested=file.name.replace(/\\.[^.]+$/,'').slice(0,80);setName(suggested);setMetaTitle(suggested)}};
- const mintOne=async()=>{try{const c=await contracts(),n=c.n(selected),[p,paused]=await Promise.all([n.mintPrice(),n.paused()]);if(paused)throw Error('This collection is paused. Minting is disabled.');setError('');setNotice('Confirm the mint transaction in MetaMask.');const tx=await n.publicMint(1n,{value:p});setNotice('Mint submitted · waiting for confirmation');const receipt=await tx.wait();let mintedId='';for(const log of receipt.logs){try{const parsed=n.interface.parseLog(log);if(parsed?.name==='NFTMinted'){mintedId=parsed.args.tokenId.toString();break}}catch{}}if(mintedId)setUriId(mintedId);setNotice(mintedId?'NFT minted. Token ID '+mintedId+' selected for artwork upload.':'Mint confirmed. Refresh NFTs and enter the token ID to add artwork.');await refresh()}catch(e){setError(e.shortMessage||e.reason||e.message)}};
- const uploadAndSetMetadata=async()=>{try{if(!account||!wp)throw Error('Connect your wallet first.');if(!imageFile||!metaTitle.trim()||!uriId)throw Error('Choose an image and enter NFT name and token ID.');const nft=new Contract(selected,N,wp);const collectionOwner=await nft.owner();if(collectionOwner.toLowerCase()!==account.toLowerCase())throw Error('Only this collection owner can set NFT metadata. Connect the collection owner wallet.');setUploading(true);setError('');setNotice('Sign the wallet authentication message to authorize image upload.');const {data:authData,error:authError}=await supabase.auth.signInWithWeb3({chain:'ethereum',statement:'I authorize LitBazaar to upload NFT artwork and metadata for my collection.'});if(authError)throw authError;const userId=authData.user?.id||authData.session?.user?.id;if(!userId)throw Error('Wallet authentication did not return a user session.');const safeName=imageFile.name.replace(/[^a-zA-Z0-9._-]/g,'-').slice(-80)||'nft-image';const imagePath=userId+'/images/'+crypto.randomUUID()+'-'+safeName;setNotice('Uploading image securely to NFT media storage…');const {error:imageError}=await supabase.storage.from('nft-media').upload(imagePath,imageFile,{cacheControl:'31536000',upsert:false,contentType:imageFile.type});if(imageError)throw imageError;const imageUrl=supabase.storage.from('nft-media').getPublicUrl(imagePath).data.publicUrl;const metadata={name:metaTitle.trim(),description:metaDescription.trim(),image:imageUrl};const metadataPath=userId+'/metadata/'+crypto.randomUUID()+'.json';const metadataBlob=new Blob([JSON.stringify(metadata,null,2)],{type:'application/json'});const {error:metadataError}=await supabase.storage.from('nft-media').upload(metadataPath,metadataBlob,{cacheControl:'31536000',upsert:false,contentType:'application/json'});if(metadataError)throw metadataError;const metadataUrl=supabase.storage.from('nft-media').getPublicUrl(metadataPath).data.publicUrl;setUri(metadataUrl);setNotice('Image and metadata uploaded. Confirm the on-chain Set URI transaction in MetaMask.');await act(()=>nft.setTokenURI(BigInt(uriId),metadataUrl));}catch(e){setError(e.shortMessage||e.message||'NFT image upload failed.');}finally{setUploading(false)}};
- const list=async()=>{
-   try{
-    if(!account||!wp)throw Error('Connect the NFT owner wallet first.');
-    if(!listId.trim()||!/^\d+$/.test(listId.trim()))throw Error('Enter a valid numeric Token ID.');
-    if(!listPrice.trim()||!Number.isFinite(Number(listPrice))||Number(listPrice)<=0)throw Error('Enter a listing price greater than zero.');
-    const c=await contracts(),n=c.n(selected),id=BigInt(listId.trim()),price=parseEther(listPrice.trim());
-    setError('');setNotice('Checking NFT ownership and marketplace rules…');
-    const [owner,nftPaused,marketPaused,collectionApproved,oneTx]=await Promise.all([
-      n.ownerOf(id),n.paused(),c.m.paused(),c.m.isCollectionApproved(selected),c.m.supportsOneTransactionListing()
-    ]);
-    if(owner.toLowerCase()!==account.toLowerCase())throw Error('This wallet does not own Token #'+id+'. Connect the NFT owner wallet.');
-    if(nftPaused)throw Error('This NFT collection is paused. Transfers and listings are disabled by its contract.');
-    if(marketPaused)throw Error('The Marketplace contract is paused. Listing is temporarily disabled.');
-    if(!collectionApproved)throw Error('This collection is not approved by the Marketplace. The Marketplace owner must approve this collection or correctly link the Collection Factory.');
-    if(!oneTx)throw Error('This Marketplace contract does not support one-transaction listing. Contract upgrade is required.');
-    const data=AbiCoder.defaultAbiCoder().encode(['uint256'],[price]);
-    setNotice('Pre-check passed. Simulating the listing before opening MetaMask…');
-    try{await n['safeTransferFrom(address,address,uint256,bytes)'].staticCall(account,A.market,id,data)}
-    catch(simError){
-      const raw=simError?.data||simError?.info?.error?.data||simError?.error?.data||'';
-      if(String(raw).startsWith('0x'))throw Error('Listing simulation reverted. Raw contract error: '+String(raw).slice(0,138)+'. This identifies a contract-side rejection before MetaMask opens.');
-      throw Error(simError?.shortMessage||simError?.reason||simError?.message||'Listing simulation failed before MetaMask opened.');
-    }
-    await act(()=>n['safeTransferFrom(address,address,uint256,bytes)'](account,A.market,id,data));
-   }catch(e){setError(e.shortMessage||e.reason||e.message||'Listing pre-check failed.');setNotice('')}
-  };
- const buy=async id=>{
-  try{
-   const c=await contracts(),listing=await c.m.listings(BigInt(id));
-   if(!listing[4])throw Error('This listing has already been sold or cancelled.');
-   if(listing[2].toLowerCase()===account.toLowerCase())throw Error('You cannot buy your own listing.');
-   setError('');setNotice('Confirm the purchase in MetaMask.');
-   const tx=await c.m.buyNFT(BigInt(id),{value:listing[3]});
-   setNotice('Purchase submitted · waiting for LiteForge confirmation…');
-   const receipt=await tx.wait();
-   if(!receipt||receipt.status!==1)throw Error('Purchase transaction failed.');
-   // The contract marks the listing inactive in the same atomic sale transaction.
-   // Remove it from the active marketplace immediately after confirmation.
-   setListings(current=>current.filter(item=>String(item.id)!==String(id)));
-   setActivity(current=>[{label:'NFT sold for '+fmt(listing[3]),by:account,tx:receipt.hash,block:Number(receipt.blockNumber)},...current]);
-   setNotice('Purchase confirmed. This NFT has been removed from active listings.');
-   await refresh();
-  }catch(e){setError(e.shortMessage||e.reason||e.message||'NFT purchase failed.');setNotice('')}
- };
- const makeAuction=async()=>{try{if(!account||!wp)throw Error('Connect the NFT owner wallet first.');if(!/^\d+$/.test(String(auctionId).trim()))throw Error('Enter a valid numeric Token ID.');if(!reserve.trim()||!Number.isFinite(Number(reserve))||Number(reserve)<=0)throw Error('Enter a reserve price greater than zero.');const c=await contracts(),n=c.n(selected),id=BigInt(auctionId.trim()),price=parseEther(reserve.trim()),seconds=BigInt(duration);if(seconds<3600n||seconds>2592000n)throw Error('Auction duration must be between 1 hour and 30 days.');setError('');setNotice('Checking NFT ownership and auction rules…');const [owner,nftPaused,auctionPaused,approved,supported]=await Promise.all([n.ownerOf(id),n.paused(),c.u.paused(),c.u.isCollectionApproved(selected),c.u.supportsOneTransactionAuction()]);if(owner.toLowerCase()!==account.toLowerCase())throw Error('This wallet does not own Token #'+id+'. Select the correct collection and connect its owner wallet.');if(nftPaused)throw Error('This NFT collection is paused. Transfers are disabled by its contract.');if(auctionPaused)throw Error('The Auction contract is paused by its owner. Auctions cannot be created until it is unpaused.');if(!approved)throw Error('This collection is not approved by the Auction contract. The Auction owner must approve it or link the correct Collection Factory.');if(!supported)throw Error('This Auction contract does not support one-transaction auctions.');const data=AbiCoder.defaultAbiCoder().encode(['uint256','uint256'],[price,seconds]);setNotice('Checks passed. Confirm the NFT transfer in MetaMask to create the auction.');await act(()=>n['safeTransferFrom(address,address,uint256,bytes)'](account,A.auction,id,data));}catch(e){setError(e.shortMessage||e.reason||e.message||'Auction creation pre-check failed.');setNotice('')}};
- const bid=async id=>{let c=await contracts();await act(()=>c.u.placeBid(BigInt(id),{value:parseEther(bidValue[id]||'0')}))};
- const owned=nfts.filter(x=>account&&x.owner.toLowerCase()===account.toLowerCase()),visible=nfts.filter(x=>(x.name+' '+x.collection).toLowerCase().includes(query.toLowerCase()));
- const visibleListings=listings.filter(l=>(l.name+' '+l.collection+' '+l.seller).toLowerCase().includes(query.toLowerCase())&&(marketCollection==='all'||l.collection.toLowerCase()===marketCollection.toLowerCase())).sort((a,b)=>marketSort==='price-low'?Number(a.price-b.price):marketSort==='price-high'?Number(b.price-a.price):marketSort==='oldest'?Number(a.id)-Number(b.id):Number(b.id)-Number(a.id));
- const nav=[['Explore',Search],['Marketplace',ShoppingBag],['Auctions',Gavel],['Collections',Grid2X2],['Activity',Activity],['Community',MessageCircle]];
- const NFTCard=({n})=><article className="nft-card"><div className="nft-art">{n.image?<img src={n.image} alt={n.name} onError={e=>retryArtwork(e,n.image)}/>:<div className="art-placeholder"><ImageIcon/><span>Metadata image unavailable</span></div>}<i>LITVM</i></div><div className="nft-info"><small>{collections.find(c=>c.address.toLowerCase()===n.collection.toLowerCase())?.name||'Collection'}</small><h3>{n.name}</h3><div className="nft-meta">#{n.id} · {short(n.owner)}</div><div className="card-buttons"><button onClick={()=>setDetailNFT(n)}>Details</button><button onClick={()=>{setSelected(n.collection);setListId(n.id);setTab('Marketplace')}}>List</button><button onClick={()=>{setSelected(n.collection);setAuctionId(n.id);setTab('Auctions')}}>Auction</button></div></div></article>;
- const featuredNFT=listings.map(l=>nfts.find(n=>n.collection.toLowerCase()===l.collection.toLowerCase()&&n.id===l.token)).find(Boolean)||nfts.find(n=>n.image)||null;
- const ListingCard=({l})=>{const item=nfts.find(n=>n.collection.toLowerCase()===l.collection.toLowerCase()&&n.id===l.token);return <article className="nft-card"><div className="nft-art">{l.image?<img src={l.image} alt={l.name} onError={e=>retryArtwork(e,l.image)}/>:<div className="art-placeholder"><ImageIcon/><span>Artwork not available</span></div>}<i>LIVE LISTING</i></div><div className="nft-info"><small>ON-CHAIN LISTING #{l.id}</small><h3>{l.name}</h3><div className="listing-price-row"><b>{fmt(l.price)}</b><span>zkLTC</span></div><div className="nft-meta">Seller {short(l.seller)}</div><div className="card-buttons"><button onClick={()=>item&&setDetailNFT(item)} disabled={!item}>Details</button><button className="listing-buy" disabled={!account||l.seller.toLowerCase()===account.toLowerCase()} onClick={()=>buy(l.id)}>Buy NFT</button></div></div></article>};
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AbiCoder, BrowserProvider, Contract, JsonRpcProvider, formatEther, parseEther
+} from "ethers";
+import {
+  Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Check, ChevronDown, Clock3,
+  Copy, ExternalLink, Filter, Gavel, Grid2X2, ImagePlus, LoaderCircle, Menu,
+  Plus, RefreshCw, Search, ShoppingBag, Sparkles, Wallet, X
+} from "lucide-react";
+import { supabase } from "./lib/supabase.js";
+import "./style.css";
 
- return <div className="shell"><header><a className="brand" onClick={()=>setTab('Explore')}><img src="/litbazaar-logo.svg" alt="LitBazaar" /><span>Lit<span className="brand-accent">Bazaar</span></span></a><nav>{nav.map(([t,I])=><button className={tab===t?'active':''} onClick={()=>{setTab(t);setShowAuctionCreate(false)}} key={t}><I size={16}/>{t}</button>)}<div className="create-dropdown-wrap"><button className={'create-dropdown-trigger'+(createMenuOpen?' active':'')} onClick={()=>setCreateMenuOpen(v=>!v)}><Plus size={16}/> Create <span className="dropdown-caret">▾</span></button>{createMenuOpen&&<div className="create-dropdown-menu"><button onClick={()=>{setTab('Create');setShowAuctionCreate(false);setCreateMenuOpen(false)}}><ImageIcon size={16}/><span><b>Create NFT</b><small>Mint a new collection/NFT</small></span></button><button onClick={()=>{setTab('Marketplace');setShowAuctionCreate(false);setShowListingModal(true);setCreateMenuOpen(false)}}><ShoppingBag size={16}/><span><b>List on Marketplace</b><small>Sell an NFT at a fixed price</small></span></button><button onClick={()=>{setTab('Auctions');setShowAuctionCreate(true);setCreateMenuOpen(false)}}><Gavel size={16}/><span><b>Create Auction</b><small>Start an on-chain bidding auction</small></span></button></div>}</div></nav><div className="head-actions"><button className="refresh" onClick={refresh}><RefreshCw size={16}/></button>{account?<button className="wallet connected"><i/> {short(account)}</button>:<button className="wallet" onClick={connect}><Wallet size={16}/> Connect wallet</button>}<div className="profile-wrap"><button className={"profile-trigger"+(profileOpen?" open":"")} onClick={()=>setProfileOpen(v=>!v)}><UserRound size={16}/> Profile</button>{profileOpen&&<div className="profile-menu"><div className="profile-menu-title"><span className="profile-avatar"><UserRound size={19}/></span><div><b>My Profile</b><small>{account?"Wallet connected":"Wallet not connected"}</small></div></div>{account?<><div className="profile-address"><small>WALLET ADDRESS</small><span>{account}</span><button onClick={()=>navigator.clipboard?.writeText(account)} title="Copy wallet address"><Copy size={14}/></button></div><div className="profile-stats"><div><b>{owned.length}</b><small>My NFTs</small></div><div><b>{collections.length}</b><small>Collections</small></div></div><button className="profile-action" onClick={()=>{setTab("Profile");setProfileOpen(false)}}><UserRound size={15}/> Creator profile</button><button className="profile-action" onClick={()=>{setTab("My NFTs");setProfileOpen(false)}}><ImageIcon size={15}/> View my NFTs</button><button className="profile-action muted-action" onClick={()=>{setAccount("");setWp(null);setProfileOpen(false)}}><LogOut size={15}/> Disconnect in LitBazaar</button></>:<button className="profile-action" onClick={()=>{setProfileOpen(false);connect()}}><Wallet size={15}/> Connect wallet</button>}</div>}</div></div></header>
- <main><div className="market-toolbar"><div className="market-breadcrumb"><span>Discover</span><b>/</b><strong>{tab}</strong></div><div className="market-global-search"><Search size={17}/><input aria-label="Search marketplace" placeholder="Search NFTs, collections, creators..." value={query} onChange={e=>setQuery(e.target.value)}/><kbd>⌘ K</kbd></div><button className="market-toolbar-create" onClick={()=>{setTab("Create");setCreateMenuOpen(false)}}><Plus size={16}/> Create</button></div><div className="network"><i/> <b>LiteForge</b> <span>Chain 4441</span><span>Native currency: zkLTC</span><a href={explorer} target="_blank" rel="noreferrer">Explorer <ExternalLink size={12}/></a></div>
- {error&&<div className="alert error"><AlertCircle/>{error}</div>}{notice&&<div className="alert"><CheckCircle2/>{notice}</div>}
- {tab==='Explore'&&<div className="explore-page home-simple">
-  <section className="simple-home-heading"><div><h1>Discover NFTs</h1><p>Collect unique digital art on LitBazaar.</p></div><span className="simple-live"><i/> Live on LiteForge</span></section>
-  {visibleListings.length>0?<div className="grid simple-nft-grid">{visibleListings.map(l=><ListingCard l={l} key={l.id}/>)}</div>:<div className="explore-empty simple-empty"><ImageIcon/><div><b>No active listings yet</b><p>Only NFTs listed for sale on the LiteForge Marketplace will appear here with their real price and Buy option.</p></div><button className="secondary" onClick={refresh}><RefreshCw size={14}/> Refresh</button></div>}
-  </div>}
- {tab==='Marketplace'&&<><PageTitle title="Explore NFTs" subtitle="Discover, collect and trade verified NFTs on LitForge."/><div className="marketplace-shell"><aside className="market-sidebar"><div className="sidebar-group"><small>DISCOVER</small><button className="sidebar-link selected" onClick={()=>{setMarketCollection('all');setQuery('')}}><Search size={16}/> All NFTs <span>{listings.length}</span></button><button className="sidebar-link" onClick={()=>setTab('Collections')}><Grid2X2 size={16}/> Collections</button><button className="sidebar-link" onClick={()=>setTab('Auctions')}><Gavel size={16}/> Auctions <span>{auctions.length}</span></button><button className="sidebar-link" onClick={()=>setTab('Activity')}><Activity size={16}/> Activity</button></div><div className="sidebar-group"><small>COLLECTIONS</small><button className={'sidebar-link'+(marketCollection==='all'?' selected':'')} onClick={()=>setMarketCollection('all')}>All collections</button>{collections.map(c=><button className={'sidebar-link collection-filter'+(marketCollection.toLowerCase()===c.address.toLowerCase()?' selected':'')} key={c.address} onClick={()=>setMarketCollection(c.address)}><span className="collection-dot">{c.symbol.slice(0,1)}</span>{c.name}<span>{nfts.filter(n=>n.collection.toLowerCase()===c.address.toLowerCase()).length}</span></button>)}</div><div className="sidebar-network"><i/> Live on LiteForge <small>Chain 4441 · zkLTC</small></div></aside><section className="market-results"><div className="market-results-heading"><div><small>SECONDARY MARKET</small><h2>All NFTs</h2><p>{visibleListings.length} active on-chain listings</p></div><button className="primary" onClick={()=>{setShowListingModal(true)}}><Plus size={15}/> List an NFT</button></div><div className="market-filterbar"><label className="filter-search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search NFTs or sellers"/></label><select aria-label="Filter by collection" value={marketCollection} onChange={e=>setMarketCollection(e.target.value)}><option value="all">All collections</option>{collections.map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select><select aria-label="Sort listings" value={marketSort} onChange={e=>setMarketSort(e.target.value)}><option value="newest">Recently listed</option><option value="oldest">Oldest listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select><div className="view-toggle"><button className={marketView==='grid'?'active':''} onClick={()=>setMarketView('grid')} aria-label="Grid view"><Grid2X2 size={16}/></button><button className={marketView==='list'?'active':''} onClick={()=>setMarketView('list')} aria-label="List view"><Activity size={16}/></button></div></div>{visibleListings.length?<div className={'grid marketplace-nft-grid '+(marketView==='list'?'list-view':'')}>{visibleListings.map(l=><article className="nft-card" key={l.id}><div className="nft-art">{l.image?<img src={l.image} alt={l.name} onError={e=>retryArtwork(e,l.image)}/>:<div className="art-placeholder"><ImageIcon/><span>Artwork unavailable</span></div>}<i>LIVE LISTING</i></div><div className="nft-info"><small>{collections.find(c=>c.address.toLowerCase()===l.collection.toLowerCase())?.name||'Collection'} · #{l.id}</small><h3>{l.name}</h3><div className="listing-price-row"><b>{fmt(l.price)}</b><span>zkLTC</span></div><div className="nft-meta">Seller {short(l.seller)}</div><div className="card-buttons"><button onClick={()=>{const item=nfts.find(n=>n.collection.toLowerCase()===l.collection.toLowerCase()&&n.id===l.token);if(item)setDetailNFT(item)}}>Details</button><button className="listing-buy" disabled={!account||l.seller.toLowerCase()===account.toLowerCase()} onClick={()=>buy(l.id)}>Buy NFT</button>{account&&l.seller.toLowerCase()===account.toLowerCase()&&<button onClick={async()=>{let c=await contracts();await act(()=>c.m.cancelListing(BigInt(l.id)))}}>Cancel</button>}</div></div></article>)}</div>:<Empty title="No matching listings" text={listings.length?"Try another search or collection filter.":"No active on-chain listings were found. When an owner lists an NFT, it will appear here."}/>}</section></div></>}{tab==='Auctions'&&<><PageTitle title="Auctions" subtitle="Browse only auctions that have been created on-chain and are currently available."/>{showAuctionCreate&&<div className="panel auction-create-compact"><h3>Create auction</h3><div className="fields"><label>Collection<select value={selected} onChange={e=>setSelected(e.target.value)}>{collections.map(c=><option value={c.address} key={c.address}>{c.name}</option>)}</select></label><label>Token ID<input value={auctionId} onChange={e=>setAuctionId(e.target.value)} placeholder="Token ID"/></label><label>Reserve (zkLTC)<input value={reserve} onChange={e=>setReserve(e.target.value)} placeholder="0.01"/></label><label>Duration<select value={duration} onChange={e=>setDuration(e.target.value)}><option value="3600">1 hour</option><option value="86400">1 day</option><option value="604800">7 days</option><option value="2592000">30 days</option></select></label><button className="primary" disabled={!account||!auctionId||!reserve} onClick={makeAuction}>Create Auction (1 transaction)</button></div><p>No separate approval transaction needed. NFT transfers directly from owner wallet. Duration: 1 hour–30 days.</p></div>}<div className="auction-list">{auctions.filter(a=>!a.finalized&&Number(a.end)>Math.floor(Date.now()/1000)).map(a=><div className="auction-row" key={a.id}><div><b>{a.name}</b><small>Auction #{a.id} · Ends {new Date(Number(a.end)*1000).toLocaleString()}</small></div><b>{fmt(a.bid>0?a.bid:a.reserve)}</b><input placeholder="Bid zkLTC" value={bidValue[a.id]||''} onChange={e=>setBidValue(v=>({...v,[a.id]:e.target.value}))}/><button className="primary" disabled={!account} onClick={()=>bid(a.id)}>Place bid</button>{!a.finalized&&Date.now()/1000>=Number(a.end)&&<button className="secondary" onClick={async()=>{let c=await contracts();await act(()=>c.u.finalizeAuction(BigInt(a.id)))}}>Finalize</button>}{!a.finalized&&a.seller.toLowerCase()===account.toLowerCase()&&Number(a.bid)===0&&<button className="secondary" onClick={async()=>{let c=await contracts();await act(()=>c.u.cancelAuction(BigInt(a.id)))}}>Cancel</button>}{a.finalized&&a.bidder.toLowerCase()===account.toLowerCase()&&!a.claimed&&<button onClick={async()=>{let c=await contracts();await act(()=>c.u.claimNFT(BigInt(a.id)))}}>Claim</button>}</div>)}</div>{!auctions.filter(a=>!a.finalized&&Number(a.end)>Math.floor(Date.now()/1000)).length&&<Empty title="No active auctions" text="Only active on-chain auctions appear here. Use the Create menu to start an auction."/>}</>}{tab==='Collections'&&<>{selectedCollection?(()=>{const c=collections.find(x=>x.address.toLowerCase()===selectedCollection.toLowerCase());if(!c)return <Empty title="Collection not found" text="Refresh on-chain collection data and try again."/>;const items=nfts.filter(n=>n.collection.toLowerCase()===c.address.toLowerCase()),active=listings.filter(l=>l.collection.toLowerCase()===c.address.toLowerCase()),floor=active.length?active.reduce((a,b)=>a.price<b.price?a:b).price:null,holders=new Set(items.map(n=>n.owner.toLowerCase())).size;return <><button className="secondary collection-back" onClick={()=>setSelectedCollection('')}>← All collections</button><section className="collection-hero-detail"><div className="collection-detail-art">{(items.find(n=>n.image)?.image||c.image)?<img src={items.find(n=>n.image)?.image||c.image} alt={c.name} onError={e=>retryArtwork(e,items.find(n=>n.image)?.image||c.image)}/>:<div className="art-placeholder"><ImageIcon/><span>Collection artwork</span></div>}</div><div className="collection-detail-copy"><small>{c.symbol} · LITVM COLLECTION</small><h1>{c.name}</h1><p>{c.description||'An NFT collection registered on LitVerse and discovered directly from LitVerseCollectionFactory events on LiteForge.'}</p><div className="collection-address"><span>{c.address}</span><button onClick={()=>navigator.clipboard?.writeText(c.address)}><Copy size={14}/> Copy</button><a href={explorer+'/address/'+c.address} target="_blank" rel="noreferrer">Explorer ↗</a></div></div></section><div className="collection-metrics"><div><small>Floor price</small><b>{floor===null?'—':fmt(floor)}</b></div><div><small>Items minted</small><b>{items.length}</b></div><div><small>Owners</small><b>{holders}</b></div><div><small>Active listings</small><b>{active.length}</b></div><div><small>Max supply</small><b>{c.maxSupply?c.maxSupply.toLocaleString():'—'}</b></div></div><div className="section-head collection-items-head"><div><small>ON-CHAIN ITEMS</small><h2>{c.name} NFTs</h2><p>Minted NFTs and their current owners.</p></div></div><div className="grid">{items.map(n=><NFTCard n={n} key={n.collection+n.id}/>)}</div>{!items.length&&<Empty title="No minted NFTs yet" text="This collection has no NFTs indexed yet."/>}</>})():<><PageTitle title="Collections" subtitle="Explore collections, floor prices, owners and NFT items on LitForge."/><div className="collection-grid collection-market-grid">{collections.map(c=>{const items=nfts.filter(n=>n.collection.toLowerCase()===c.address.toLowerCase()),active=listings.filter(l=>l.collection.toLowerCase()===c.address.toLowerCase()),floor=active.length?active.reduce((a,b)=>a.price<b.price?a:b).price:null,art=items.find(n=>n.image)?.image||c.image;return <button className="collection-market-card" onClick={()=>setSelectedCollection(c.address)} key={c.address}><div className="collection-market-art">{art?<img src={art} alt={c.name} onError={e=>retryArtwork(e,art)}/>:<div className="art-placeholder"><ImageIcon/><span>Collection artwork</span></div>}</div><div className="collection-market-info"><small>{c.symbol}</small><h3>{c.name}</h3><p>{short(c.address)}</p><div><span>Floor price</span><b>{floor===null?'No listings':fmt(floor)}</b></div><div><span>Items</span><b>{items.length}</b></div></div></button>})}</div>{!collections.length&&<Empty title="No collections indexed yet" text="Factory-created collections appear here after on-chain discovery."/>}</>}</>}
- {tab==='My NFTs'&&<><PageTitle title="My NFTs" subtitle="Ownership verified using ERC-721 ownerOf reads."/>{account?<><p className="muted">{account}</p><div className="grid">{owned.map(n=><NFTCard n={n} key={n.collection+n.id}/>)}</div>{!owned.length&&<Empty title="No NFTs in this wallet" text="No NFTs from the configured collections belong to this connected address."/>}</>:<Empty title="Connect your wallet" text="Connect MetaMask to see your NFTs."/>}</>}
- {tab==='Community'&&<Community account={account} onConnect={connect}/>}
- {tab==='Profile'&&<ProfilePage account={account} nfts={owned} collections={collections} onConnect={connect} onTab={setTab}/>}
- {tab==='Activity'&&<><PageTitle title="Activity" subtitle="Events queried from marketplace and auction contracts. This feed may be incomplete if the RPC rejects log queries."/><div className="activity">{activity.map(a=><div><span>{a.label}</span><small>{short(a.by)} · Block {a.block}</small><a href={explorer+'/tx/'+a.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div>{!activity.length&&<Empty title="No indexed activity" text="No matching events returned. No illustrative/sample transactions are shown."/>}</>}
- {tab==='Create'&&<><PageTitle title="Create NFT" subtitle="One simple form. Upload your artwork, set the mint details and create your NFT on LiteForge."/><section className="panel nft-create-panel"><div className="nft-create-heading"><div><small>YOUR NEXT DIGITAL COLLECTIBLE</small><h3>Create your NFT</h3><p>Your wallet becomes the collection owner and royalty receiver. A collection is created automatically behind the scenes.</p></div><span className="nft-create-mark"><ImageIcon size={22}/></span></div><div className="nft-create-form"><div className="fields"><label>NFT name<input value={name} onChange={e=>{setName(e.target.value);setMetaTitle(e.target.value)}} placeholder="Give your NFT a name" maxLength="80"/></label><label>Mint price (zkLTC)<input type="number" min="0" step="0.000001" value={price} onChange={e=>setPrice(e.target.value)} placeholder="0.01"/></label><label>Mint start date & time<input type="datetime-local" value={startDate} min={localDateTime(new Date())} onChange={e=>setStartDate(e.target.value)} required/></label><label>Mint end date & time<input type="datetime-local" value={endDate} min={startDate} onChange={e=>setEndDate(e.target.value)} required/></label><label>Total supply<input type="number" min="1" step="1" value={supply} onChange={e=>setSupply(e.target.value)} required/></label><label>Wallet mint limit<input type="number" min="1" step="1" value={limit} onChange={e=>setLimit(e.target.value)} required/></label><label className="span nft-description-field">Description<textarea value={metaDescription} onChange={e=>setMetaDescription(e.target.value)} placeholder="Tell collectors about your NFT…" rows="4"/></label></div><div className="nft-upload-section"><div><b>NFT artwork</b><small>Choose an image from your PC or mobile gallery. On supported phones, you can also use the camera.</small></div><label className="file-picker"><span className="upload-prompt"> <ImageIcon size={18}/> Choose NFT image</span><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={chooseImage}/><small>JPG, PNG, WEBP, GIF or AVIF · Maximum 10 MB</small></label>{imagePreview&&<div className="upload-preview"><img src={imagePreview} alt="NFT artwork preview"/><span>{imageFile?.name}</span><button type="button" className="secondary" onClick={()=>{setImageFile(null);setImagePreview('')}}>Remove</button></div>}</div><div className="nft-create-footer"><p>Minting opens and closes automatically at the dates you choose. Creating an NFT uses up to 4 wallet transactions after artwork upload; confirm each in MetaMask.</p><button className="primary nft-create-button" disabled={!account||!name.trim()||!imageFile||!startDate||!endDate||!supply||!limit||!price||uploading} onClick={createNFT}>{uploading?'Creating your NFT…':<>Create NFT <ArrowUpRight size={16}/></>}</button>{!account&&<small className="connect-hint">Connect your wallet to create an NFT.</small>}</div></div></section></>}<footer><a className="footer-brand" href="#" onClick={e=>{e.preventDefault();setTab('Explore')}}><img src="/litbazaar-logo.svg" alt="" /> LitBazaar</a><span>Built on LitVM · LiteForge testnet</span><a href={explorer} target="_blank" rel="noreferrer">Explorer <ExternalLink size={12}/></a></footer></main>{showListingModal&&<div className="nft-detail-backdrop" onClick={()=>setShowListingModal(false)}><section className="nft-detail-modal listing-modal" onClick={e=>e.stopPropagation()}><button className="nft-detail-close" onClick={()=>setShowListingModal(false)}>×</button><small>LIST NFT · ON-CHAIN</small><h2>List on Marketplace</h2><p>List your NFT for sale using one wallet transaction.</p><div className="listing-modal-fields"><label>Choose an NFT you own<select value={owned.some(n=>n.collection.toLowerCase()===selected.toLowerCase()&&n.id===listId)?selected+":"+listId:""} onChange={e=>{const [address,id]=e.target.value.split(":");if(address&&id){setSelected(address);setListId(id)}}}><option value="">Select your NFT (auto-fills collection and Token ID)</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection+":"+n.id}>{n.name} · Token #{n.id} · {short(n.collection)}</option>)}</select></label><label>Collection<select value={selected} onChange={e=>setSelected(e.target.value)}>{collections.map(c=><option value={c.address} key={c.address}>{c.name}</option>)}</select></label><label>Token ID<input value={listId} onChange={e=>setListId(e.target.value)} placeholder="Enter Token ID"/></label><label>Price (zkLTC)<input value={listPrice} onChange={e=>setListPrice(e.target.value)} placeholder="Enter price"/></label><button className="primary wide" disabled={!account||!listId||!listPrice} onClick={list}>List NFT (1 transaction)</button><p>No marketplace approval or setApprovalForAll transaction required. Connect the NFT owner wallet and list in one transaction.</p></div></section></div>}{detailNFT&&<div className="nft-detail-backdrop" onClick={()=>setDetailNFT(null)}><section className="nft-detail-modal" onClick={e=>e.stopPropagation()}><button className="nft-detail-close" onClick={()=>setDetailNFT(null)}>×</button>{detailNFT.image&&<img className="nft-detail-image" src={detailNFT.image} alt={detailNFT.name} onError={e=>retryArtwork(e,detailNFT.image)}/>}<small>NFT DETAILS</small><h2>{detailNFT.name}</h2><p>{detailNFT.description||"No description provided for this NFT."}</p><dl><dt>Token ID</dt><dd>#{detailNFT.id}</dd><dt>Collection</dt><dd>{collections.find(c=>c.address.toLowerCase()===detailNFT.collection.toLowerCase())?.name||"Collection"}</dd><dt>Owner wallet</dt><dd>{detailNFT.owner}</dd><dt>Contract</dt><dd>{detailNFT.collection}</dd></dl><a href={explorer+"/address/"+detailNFT.collection} target="_blank" rel="noreferrer">View on Explorer ↗</a></section></div>}{loading&&<div className="loading"><RefreshCw className="spin" size={15}/> Reading live blockchain data…</div>}</div>
+const CHAIN_ID = 4441n;
+const RPC = import.meta.env.VITE_LITFORGE_RPC_URL || "https://rpc.testnet.liteforge.zeeve.net/";
+const EXPLORER = (import.meta.env.VITE_LITFORGE_EXPLORER || "https://explorer.testnet.liteforge.zeeve.net").replace(/\/$/, "");
+const ADDR = {
+  nft: import.meta.env.VITE_LITVERSE_NFT_ADDRESS || "0xbf076fe848CE7Bf9864Ccf33Ae1A7EBb7ef697b6",
+  market: import.meta.env.VITE_LITVERSE_MARKETPLACE_ADDRESS || "0x9914F5f46dd37Bf5F5a54b2B1eB7618c4897D3c4",
+  auction: import.meta.env.VITE_LITVERSE_AUCTION_ADDRESS || "0x074CD851A0C05A4B8bbfBAC790bA5ca3E77725C2",
+  factory: import.meta.env.VITE_LITVERSE_FACTORY_ADDRESS || "0x8c0CDdFF0154042a3A9E16f68Ac71C46cD2DA1ea"
+};
+const NFT_ABI = [
+  "function name() view returns(string)", "function symbol() view returns(string)",
+  "function owner() view returns(address)", "function maxSupply() view returns(uint256)",
+  "function mintPrice() view returns(uint256)", "function walletLimit() view returns(uint256)",
+  "function saleStartTime() view returns(uint256)", "function saleEndTime() view returns(uint256)",
+  "function totalMinted() view returns(uint256)", "function revealed() view returns(bool)",
+  "function paused() view returns(bool)", "function walletMinted(address) view returns(uint256)",
+  "function publicMint(uint256) payable", "function setTokenURI(uint256,string)",
+  "function setReveal(bool)", "function tokenURI(uint256) view returns(string)",
+  "function collectionMetadataURI() view returns(string)", "function ownerOf(uint256) view returns(address)",
+  "function safeTransferFrom(address,address,uint256,bytes)",
+  "event NFTMinted(address indexed to,uint256 indexed tokenId)"
+];
+const MARKET_ABI = [
+  "function nextListingId() view returns(uint256)",
+  "function listings(uint256) view returns(address,uint256,address,uint256,bool)",
+  "function buyNFT(uint256) payable", "function cancelListing(uint256)",
+  "function paused() view returns(bool)",
+  "event NFTListed(uint256 indexed listingId,address indexed nftContract,uint256 indexed tokenId,address seller,uint256 price)",
+  "event NFTSold(uint256 indexed listingId,address buyer,address seller,uint256 price)",
+  "event ListingCancelled(uint256 indexed listingId)"
+];
+const AUCTION_ABI = [
+  "function nextAuctionId() view returns(uint256)",
+  "function auctions(uint256) view returns(address,uint256,address,uint256,uint256,address,uint256,bool,bool)",
+  "function placeBid(uint256) payable", "function finalizeAuction(uint256)",
+  "function claimNFT(uint256)", "function cancelAuction(uint256)",
+  "function pendingWithdrawals(address) view returns(uint256)", "function withdraw()",
+  "function paused() view returns(bool)",
+  "event AuctionCreated(uint256 indexed auctionId,address indexed nftContract,uint256 indexed tokenId,address seller,uint256 reservePrice,uint256 endTime)",
+  "event BidPlaced(uint256 indexed auctionId,address indexed bidder,uint256 amount)",
+  "event AuctionFinalized(uint256 indexed auctionId,address winner,uint256 winningBid)",
+  "event NFTClaimed(uint256 indexed auctionId,address winner)",
+  "event AuctionCancelled(uint256 indexed auctionId)"
+];
+const FACTORY_ABI = [
+  "function collectionCount() view returns(uint256)",
+  "function collections(uint256) view returns(address,address,string,string,uint256)",
+  "function createCollectionWithSaleEnd((string name,string symbol,uint256 maxSupply,uint256 mintPrice,uint256 walletLimit,uint256 saleStartTime,uint256 saleEndTime,string metadataURI,string hiddenMetadataURI) config) returns(address)",
+  "event CollectionCreated(uint256 indexed collectionId,address indexed collectionAddress,address indexed creator,string name,string symbol)"
+];
+const rpc = new JsonRpcProvider(RPC, { chainId: 4441, name: "LiteForge" });
+const coder = AbiCoder.defaultAbiCoder();
+const fmt = (v) => { try { return Number(formatEther(v)).toLocaleString(undefined,{maximumFractionDigits:4}); } catch { return "—"; } };
+const short = (v) => v ? v.slice(0,6)+"…"+v.slice(-4) : "—";
+const ipfs = (uri) => {
+  const s = String(uri || "").trim();
+  if (s.startsWith("ipfs://")) return s.slice(7).replace(/^ipfs\//,"");
+  return s;
+};
+const gateway = (uri) => {
+  const s = String(uri || "").trim();
+  if (!s) return "";
+  if (s.startsWith("ipfs://")) return "https://dweb.link/ipfs/"+ipfs(s);
+  if (s.startsWith("ar://")) return "https://arweave.net/"+s.slice(5);
+  return s;
+};
+async function metadata(uri) {
+  const url = gateway(uri);
+  if (!url) return null;
+  try {
+    const response = await fetch(url, { cache:"no-store" });
+    if (!response.ok) return null;
+    const value = await response.json();
+    return value && typeof value === "object" ? value : null;
+  } catch { return null; }
 }
-function PageTitle({title,subtitle}){return <div className="page-title"><small>LITVERSE / LITFORGE</small><h1>{title}</h1><p>{subtitle}</p></div>}
-function Empty({title,text}){return <div className="empty"><ImageIcon/><h3>{title}</h3><p>{text}</p></div>}
+async function readLogs(address, iface, eventName) {
+  const topic = iface.getEvent(eventName).topicHash;
+  let cursor = null;
+  const out = [];
+  for (let page=0; page<100; page++) {
+    const params = new URLSearchParams({topic});
+    if (cursor) for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
+    const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs?"+params.toString(), {headers:{Accept:"application/json"},cache:"no-store"});
+    if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
+    const data = await response.json();
+    for (const item of data.items || []) {
+      try {
+        const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
+        out.push({parsed,tx:item.transaction_hash,block:Number(item.block_number)});
+      } catch {}
+    }
+    cursor = data.next_page_params;
+    if (!cursor || !(data.items || []).length) return out;
+  }
+  throw new Error("Explorer event pagination exceeded 100 pages.");
+}
+function App() {
+  const [page,setPage] = useState("Discover");
+  const [account,setAccount] = useState("");
+  const [wallet,setWallet] = useState(null);
+  const [collections,setCollections] = useState([]);
+  const [nfts,setNfts] = useState([]);
+  const [listings,setListings] = useState([]);
+  const [auctions,setAuctions] = useState([]);
+  const [events,setEvents] = useState([]);
+  const [loading,setLoading] = useState(true);
+  const [busy,setBusy] = useState("");
+  const [error,setError] = useState("");
+  const [toast,setToast] = useState("");
+  const [search,setSearch] = useState("");
+  const [collectionFilter,setCollectionFilter] = useState("all");
+  const [sort,setSort] = useState("newest");
+  const [modal,setModal] = useState("");
+  const [chosen,setChosen] = useState(null);
+  const [listToken,setListToken] = useState("");
+  const [listPrice,setListPrice] = useState("");
+  const [auctionToken,setAuctionToken] = useState("");
+  const [reserve,setReserve] = useState("");
+  const [duration,setDuration] = useState("86400");
+  const [bidInputs,setBidInputs] = useState({});
+  const [createName,setCreateName] = useState("");
+  const [createDescription,setCreateDescription] = useState("");
+  const [createPrice,setCreatePrice] = useState("0.01");
+  const [createSupply,setCreateSupply] = useState("100");
+  const [createLimit,setCreateLimit] = useState("5");
+  const [startAt,setStartAt] = useState(()=>new Date(Date.now()+60000).toISOString().slice(0,16));
+  const [endAt,setEndAt] = useState(()=>new Date(Date.now()+7*86400000).toISOString().slice(0,16));
+  const [art,setArt] = useState(null);
+  const [artPreview,setArtPreview] = useState("");
+  const [mobileNav,setMobileNav] = useState(false);
+  
+  const lock = useRef(false);
+  const refreshAgain = useRef(false);
+
+  const owned = useMemo(()=>nfts.filter(n=>account && n.owner.toLowerCase()===account.toLowerCase()),[nfts,account]);
+  const visibleListings = useMemo(()=>{
+    let rows = listings.filter(l=>{
+      const text = (l.name+" "+l.collectionName+" "+l.seller).toLowerCase();
+      return (collectionFilter==="all" || l.collection.toLowerCase()===collectionFilter.toLowerCase()) && text.includes(search.toLowerCase());
+    });
+    if(sort==="price-low") rows.sort((a,b)=>a.price<b.price?-1:1);
+    else if(sort==="price-high") rows.sort((a,b)=>a.price>b.price?-1:1);
+    else rows.sort((a,b)=>Number(b.id)-Number(a.id));
+    return rows;
+  },[listings,collectionFilter,search,sort]);
+  const currentCollection = useMemo(()=>collections.find(c=>c.address.toLowerCase()===collectionFilter.toLowerCase()),[collections,collectionFilter]);
+
+  const connect = async () => {
+    try {
+      setError("");
+      if (!window.ethereum) throw new Error("MetaMask wallet was not detected.");
+      const p = new BrowserProvider(window.ethereum);
+      await p.send("eth_requestAccounts",[]);
+      let network = await p.getNetwork();
+      if (network.chainId !== CHAIN_ID) {
+        try {
+          await window.ethereum.request({method:"wallet_switchEthereumChain",params:[{chainId:"0x1159"}]});
+        } catch (e) {
+          if (e.code !== 4902) throw e;
+          await window.ethereum.request({method:"wallet_addEthereumChain",params:[{
+            chainId:"0x1159",chainName:"LiteForge",nativeCurrency:{name:"zkLTC",symbol:"zkLTC",decimals:18},
+            rpcUrls:[RPC],blockExplorerUrls:[EXPLORER]
+          }]});
+        }
+      }
+      const provider = new BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+      setWallet(provider);
+      setAccount(await signer.getAddress());
+    } catch(e) { setError(e.shortMessage || e.message || "Wallet connection failed."); }
+  };
+  const contracts = async () => {
+    if (!wallet || !account) throw new Error("Connect your wallet first.");
+    const network = await wallet.getNetwork();
+    if (network.chainId !== CHAIN_ID) throw new Error("Switch MetaMask to LiteForge (chain 4441).");
+    const signer = await wallet.getSigner();
+    return {
+      nft:(address)=>new Contract(address,NFT_ABI,signer),
+      market:new Contract(ADDR.market,MARKET_ABI,signer),
+      auction:new Contract(ADDR.auction,AUCTION_ABI,signer),
+      factory:new Contract(ADDR.factory,FACTORY_ABI,signer)
+    };
+  };
+  const refresh = useCallback(async()=>{
+    if(lock.current){refreshAgain.current=true;return;}
+    lock.current = true;
+    setLoading(true);
+    setError("");
+    try {
+      for (const [label,address] of Object.entries(ADDR)) {
+        const code = await rpc.getCode(address);
+        if (code==="0x") throw new Error(label+" contract has no bytecode at the configured address.");
+      }
+      const factory = new Contract(ADDR.factory,FACTORY_ABI,rpc);
+      const market = new Contract(ADDR.market,MARKET_ABI,rpc);
+      const auction = new Contract(ADDR.auction,AUCTION_ABI,rpc);
+      const count = Number(await factory.collectionCount());
+      const cols = [{address:ADDR.nft,name:await new Contract(ADDR.nft,NFT_ABI,rpc).name(),symbol:await new Contract(ADDR.nft,NFT_ABI,rpc).symbol()}];
+      for (let id=1; id<=count; id++) {
+        try {
+          const c = await factory.collections(id);
+          const address = c[0];
+          if (address && address!=="0x0000000000000000000000000000000000000000" && !cols.some(x=>x.address.toLowerCase()===address.toLowerCase())) {
+            cols.push({address,creator:c[1],name:c[2],symbol:c[3],createdAt:Number(c[4])});
+          }
+        } catch(e) { console.warn("Factory collection read",id,e); }
+      }
+      const items = [];
+      for (const c of cols) {
+        try {
+          const nft = new Contract(c.address,NFT_ABI,rpc);
+          const [total,maxSupply,collectionUri] = await Promise.all([
+            nft.totalMinted(), nft.maxSupply().catch(()=>0n), nft.collectionMetadataURI().catch(()=>"")
+          ]);
+          c.totalMinted = Number(total);
+          c.maxSupply = Number(maxSupply);
+          const baseMeta = await metadata(collectionUri);
+          c.image = gateway(baseMeta?.image || baseMeta?.image_url || baseMeta?.animation_url || "");
+          c.description = baseMeta?.description || "";
+          const ids = Array.from({length:Math.min(c.totalMinted,5000)},(_,i)=>i+1);
+          for (let offset=0; offset<ids.length; offset+=24) {
+            const batch = ids.slice(offset,offset+24);
+            const tokenRows = await Promise.all(batch.map(async id=>{
+              try {
+                const [owner,uri] = await Promise.all([nft.ownerOf(id),nft.tokenURI(id)]);
+                const tokenMeta = await metadata(uri);
+                const md = tokenMeta || baseMeta || {};
+                return {
+                  collection:c.address,id:String(id),owner,uri,
+                  name:md.name || (c.name+" #"+id),
+                  description:md.description || c.description || "",
+                  image:gateway(md.image || md.image_url || md.animation_url || c.image || "")
+                };
+              } catch { return null; }
+            }));
+            items.push(...tokenRows.filter(Boolean));
+          }
+        } catch(e) { console.warn("NFT collection scan",c.address,e); }
+      }
+      const nftMap = new Map(items.map(n=>[n.collection.toLowerCase()+":"+n.id,n]));
+      const nextListing = Number(await market.nextListingId());
+      const liveListings = [];
+      for (let id=1; id<nextListing; id++) {
+        try {
+          const row = await market.listings(id);
+          if (row[4]) {
+            const item = nftMap.get(row[0].toLowerCase()+":"+row[1].toString());
+            const col = cols.find(c=>c.address.toLowerCase()===row[0].toLowerCase());
+            liveListings.push({
+              id:String(id),collection:row[0],tokenId:row[1].toString(),seller:row[2],price:row[3],
+              name:item?.name || (col?.name || "NFT")+" #"+row[1],image:item?.image || col?.image || "",
+              collectionName:col?.name || short(row[0]),owner:item?.owner || row[2]
+            });
+          }
+        } catch(e) { console.warn("Listing read",id,e); }
+      }
+      const nextAuction = Number(await auction.nextAuctionId());
+      const liveAuctions = [];
+      for (let id=1; id<nextAuction; id++) {
+        try {
+          const row = await auction.auctions(id);
+          if (row[2] && row[2]!=="0x0000000000000000000000000000000000000000" && (!row[7] || (row[7] && !row[8] && row[5]!=="0x0000000000000000000000000000000000000000"))) {
+            const item = nftMap.get(row[0].toLowerCase()+":"+row[1].toString());
+            const col = cols.find(c=>c.address.toLowerCase()===row[0].toLowerCase());
+            liveAuctions.push({
+              id:String(id),collection:row[0],tokenId:row[1].toString(),seller:row[2],
+              reserve:row[3],bid:row[4],bidder:row[5],end:Number(row[6]),finalized:row[7],claimed:row[8],
+              name:item?.name || (col?.name || "NFT")+" #"+row[1],image:item?.image || col?.image || "",
+              collectionName:col?.name || short(row[0])
+            });
+          }
+        } catch(e) { console.warn("Auction read",id,e); }
+      }
+      setCollections(cols);
+      setNfts(items);
+      setListings(liveListings);
+      setAuctions(liveAuctions);
+      const activity = [];
+      const sources = [
+        ...cols.map(c=>[c.address,NFT_ABI,"NFTMinted","Minted NFT"]),
+        [ADDR.factory,FACTORY_ABI,"CollectionCreated","Created collection"],
+        [ADDR.market,MARKET_ABI,"NFTListed","Listed NFT"],
+        [ADDR.market,MARKET_ABI,"NFTSold","Purchased NFT"],
+        [ADDR.market,MARKET_ABI,"ListingCancelled","Cancelled listing"],
+        [ADDR.auction,AUCTION_ABI,"AuctionCreated","Created auction"],
+        [ADDR.auction,AUCTION_ABI,"BidPlaced","Placed bid"],
+        [ADDR.auction,AUCTION_ABI,"AuctionFinalized","Finalized auction"],
+        [ADDR.auction,AUCTION_ABI,"NFTClaimed","Claimed auction NFT"],
+        [ADDR.auction,AUCTION_ABI,"AuctionCancelled","Cancelled auction"]
+      ];
+      for (const [address,abi,eventName,label] of sources) {
+        try {
+          const iface = new Contract(address,abi,rpc).interface;
+          const rows = await readLogs(address,iface,eventName);
+          for (const row of rows) activity.push({label,tx:row.tx,block:row.block,detail:row.parsed.args?.to?.toString?.() || row.parsed.args?.buyer?.toString?.() || row.parsed.args?.seller?.toString?.() || row.parsed.args?.bidder?.toString?.() || row.parsed.args?.winner?.toString?.() || ""});
+        } catch(e) { console.warn("Activity event unavailable",eventName,e); }
+      }
+      activity.sort((a,b)=>b.block-a.block);
+      setEvents(activity);
+    } catch(e) {
+      setError("Could not read live LiteForge data: "+(e.shortMessage || e.message || "RPC error"));
+    } finally {
+      setLoading(false);
+      lock.current = false;
+      if(refreshAgain.current){refreshAgain.current=false;setTimeout(()=>refresh(),250);}
+    }
+  },[]);
+  useEffect(()=>{
+    refresh();
+    const timer = setInterval(()=>{if(document.visibilityState==="visible") refresh();},60000);
+    return ()=>clearInterval(timer);
+  },[refresh]);
+  useEffect(()=>{
+    if (!window.ethereum) return;
+    const accountsChanged = ()=>{setAccount("");setWallet(null);};
+    const chainChanged = ()=>{setAccount("");setWallet(null);refresh();};
+    window.ethereum.on?.("accountsChanged",accountsChanged);
+    window.ethereum.on?.("chainChanged",chainChanged);
+    return ()=>{window.ethereum.removeListener?.("accountsChanged",accountsChanged);window.ethereum.removeListener?.("chainChanged",chainChanged);};
+  },[refresh]);
+  const transact = async(label,fn)=>{
+    try {
+      setError("");setBusy(label);setToast("Confirm the transaction in MetaMask.");
+      const tx = await fn();
+      setToast("Transaction submitted: "+short(tx.hash));
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status!==1) throw new Error("Transaction reverted.");
+      setToast("Confirmed on LiteForge.");
+      await refresh();
+      return true;
+    } catch(e) {
+      setError(e.shortMessage || e.reason || e.message || "Transaction failed.");
+      setToast("");
+      return false;
+    } finally { setBusy(""); }
+  };
+  const buy = async(listing)=>{
+    const c=await contracts();
+    await transact("buy-"+listing.id,()=>c.market.buyNFT(BigInt(listing.id),{value:listing.price}));
+  };
+  const cancelListing = async(id)=>{
+    const c=await contracts();
+    await transact("cancel-"+id,()=>c.market.cancelListing(BigInt(id)));
+  };
+  const list = async()=>{
+    if (!listToken || !listPrice || !/^\d+$/.test(listToken)) {setError("Select an NFT you own and enter a valid price.");return;}
+    const item = owned.find(n=>n.collection.toLowerCase()+":"+n.id===listToken);
+    if (!item) {setError("The selected token is not owned by this wallet.");return;}
+    const c=await contracts();
+    const price=parseEther(listPrice);
+    if (price<=0n) {setError("Price must be greater than zero.");return;}
+    const data=coder.encode(["uint256"],[price]);
+    const nft=c.nft(item.collection);
+    await transact("list",()=>nft["safeTransferFrom(address,address,uint256,bytes)"](account,ADDR.market,BigInt(item.id),data));
+    setModal("");
+  };
+  const createAuction = async()=>{
+    const item = owned.find(n=>n.collection.toLowerCase()+":"+n.id===auctionToken);
+    if (!item) {setError("Select an NFT owned by this wallet.");return;}
+    if (!reserve || !/^\d+(\.\d+)?$/.test(reserve)) {setError("Enter a valid reserve price.");return;}
+    const c=await contracts();
+    const value=parseEther(reserve);
+    const data=coder.encode(["uint256","uint256"],[value,BigInt(duration)]);
+    await transact("auction-create",()=>c.nft(item.collection)["safeTransferFrom(address,address,uint256,bytes)"](account,ADDR.auction,BigInt(item.id),data));
+    setModal("");
+  };
+  const placeBid = async(a)=>{
+    const value=bidInputs[a.id];
+    if (!value || !/^\d+(\.\d+)?$/.test(value)) {setError("Enter a valid bid amount.");return;}
+    const amount=parseEther(value);
+    const minimum=a.bid>0n?a.bid+1n:a.reserve;
+    if (amount<minimum) {setError("Your bid must exceed the current highest bid or reserve.");return;}
+    const c=await contracts();
+    await transact("bid-"+a.id,()=>c.auction.placeBid(BigInt(a.id),{value:amount}));
+  };
+  const doCreate = async()=>{
+    try {
+      if (!wallet || !account) throw new Error("Connect your wallet first.");
+      if (!createName.trim() || !art) throw new Error("Add an NFT name and artwork.");
+      const startTs=Math.floor(new Date(startAt).getTime()/1000),endTs=Math.floor(new Date(endAt).getTime()/1000);
+      if (!Number.isFinite(startTs)||!Number.isFinite(endTs)||startTs<Math.floor(Date.now()/1000)-30||endTs<=startTs) throw new Error("Choose a valid sale start and end time.");
+      const supply=BigInt(createSupply),limit=BigInt(createLimit),price=parseEther(createPrice);
+      if (supply<1n||limit<1n||limit>supply||price<0n) throw new Error("Check supply, wallet limit and mint price.");
+      setBusy("create");setError("");setToast("Sign the wallet message to upload NFT media.");
+      const {data:authData,error:authError}=await supabase.auth.signInWithWeb3({chain:"ethereum",statement:"I authorize LitBazaar to upload NFT artwork and metadata for the NFT I am creating."});
+      if (authError) throw authError;
+      const userId=authData.user?.id || authData.session?.user?.id;
+      if (!userId) throw new Error("Wallet authentication did not return a user session.");
+      const imagePath=userId+"/images/"+crypto.randomUUID()+"-"+art.name.replace(/[^a-zA-Z0-9._-]/g,"-").slice(-70);
+      setToast("Uploading artwork to LitBazaar storage…");
+      const {error:imageError}=await supabase.storage.from("nft-media").upload(imagePath,art,{cacheControl:"31536000",upsert:false,contentType:art.type});
+      if (imageError) throw imageError;
+      const imageUrl=supabase.storage.from("nft-media").getPublicUrl(imagePath).data.publicUrl;
+      const md={name:createName.trim(),description:createDescription.trim(),image:imageUrl};
+      const metadataPath=userId+"/metadata/"+crypto.randomUUID()+".json";
+      const blob=new Blob([JSON.stringify(md,null,2)],{type:"application/json"});
+      const {error:mdError}=await supabase.storage.from("nft-media").upload(metadataPath,blob,{cacheControl:"31536000",upsert:false,contentType:"application/json"});
+      if (mdError) throw mdError;
+      const metadataUrl=supabase.storage.from("nft-media").getPublicUrl(metadataPath).data.publicUrl;
+      const c=await contracts();
+      const factory=c.factory;
+      const symbol=createName.toUpperCase().replace(/[^A-Z0-9]/g,"").slice(0,8) || "LITNFT";
+      setToast("Confirm transaction 1/4: create the collection.");
+      const tx1=await factory.createCollectionWithSaleEnd({
+        name:createName.trim()+" Collection",symbol,maxSupply:supply,mintPrice:price,walletLimit:limit,
+        saleStartTime:BigInt(startTs),saleEndTime:BigInt(endTs),metadataURI:metadataUrl,hiddenMetadataURI:"ipfs://hidden.json"
+      });
+      const receipt1=await tx1.wait();
+      let collectionAddress="";
+      for (const log of receipt1.logs) {try {const parsed=factory.interface.parseLog(log);if(parsed?.name==="CollectionCreated"){collectionAddress=parsed.args.collectionAddress;break;}}catch{}}
+      if (!collectionAddress) throw new Error("Collection created, but its address was not found in the receipt.");
+      const nft=c.nft(collectionAddress);
+      setToast("Confirm transaction 2/4: mint the first NFT.");
+      const tx2=await nft.publicMint(1n,{value:price});const receipt2=await tx2.wait();
+      let tokenId="";
+      for (const log of receipt2.logs) {try {const parsed=nft.interface.parseLog(log);if(parsed?.name==="NFTMinted"){tokenId=parsed.args.tokenId.toString();break;}}catch{}}
+      if (!tokenId) throw new Error("NFT minted, but its token ID was not found.");
+      setToast("Confirm transaction 3/4: attach NFT metadata.");
+      await (await nft.setTokenURI(BigInt(tokenId),metadataUrl)).wait();
+      setToast("Confirm transaction 4/4: reveal the collection.");
+      await (await nft.setReveal(true)).wait();
+      setToast("Your collection and first NFT are live on LiteForge.");
+      setModal("");setArt(null);setArtPreview("");setCreateName("");setCreateDescription("");
+      await refresh();setPage("My NFTs");
+    } catch(e) {
+      setError(e.shortMessage || e.reason || e.message || "NFT creation failed.");
+      setToast("");
+    } finally {setBusy("");}
+  };
+  const openList = (item=null)=>{
+    setError("");setListToken(item ? item.collection.toLowerCase()+":"+item.id : "");
+    setListPrice("");setModal("list");
+  };
+  const openAuction = (item=null)=>{
+    setError("");setAuctionToken(item ? item.collection.toLowerCase()+":"+item.id : "");
+    setReserve("");setDuration("86400");setModal("auction");
+  };
+  const copy = async(text)=>{try{await navigator.clipboard.writeText(text);setToast("Copied to clipboard.");}catch{setError("Clipboard access was not available.");}};
+  const nav = ["Discover","Marketplace","Auctions","Collections","Activity","My NFTs","Create"];
+  const activeAuctions = auctions.filter(a=>a.end>Date.now()/1000);
+  const expiredAuctions = auctions.filter(a=>a.end<=Date.now()/1000);
+  const [withdrawable,setWithdrawable] = useState(0n);
+  useEffect(()=>{
+    if(!wallet||!account)return;
+    const load=async()=>{try{const c=new Contract(ADDR.auction,AUCTION_ABI,wallet);setWithdrawable(await c.pendingWithdrawals(account));}catch{}};
+    load();
+  },[wallet,account,auctions]);
+
+  const NFTCard = ({item,listed=false})=>(
+    <article className="nft-card" key={(item.collection||"")+":"+(item.id||item.tokenId)}>
+      <button className="artwork" onClick={()=>setChosen(item)} aria-label={"View "+item.name}>
+        {item.image ? <img src={item.image} alt={item.name} loading="lazy" onError={e=>{e.currentTarget.style.display="none";}}/> : <div className="art-placeholder"><ImagePlus size={30}/><span>Artwork metadata unavailable</span></div>}
+        <span className="art-tag">{listed?"LIVE LISTING":"LITVM NFT"}</span>
+        <span className="art-open"><ArrowUpRight size={17}/></span>
+      </button>
+      <div className="nft-card-body">
+        <div className="nft-card-title"><div><small>{item.collectionName || "LitBazaar"}</small><h3>{item.name}</h3></div><span className="token-number">#{item.tokenId || item.id}</span></div>
+        {listed ? <div className="price-line"><div><small>PRICE</small><b>{fmt(item.price)} <i>zkLTC</i></b></div><span>Fixed price</span></div> : <div className="owner-line"><span>OWNER</span><b>{short(item.owner)}</b></div>}
+        {listed ? <div className="card-actions">
+          <button className="button-quiet" onClick={()=>setChosen(item)}>Details</button>
+          {account && item.seller.toLowerCase()===account.toLowerCase()
+            ? <button className="button-primary" disabled={!!busy} onClick={()=>cancelListing(item.id)}>{busy==="cancel-"+item.id?"Canceling…":"Cancel listing"}</button>
+            : <button className="button-primary" disabled={!account||!!busy||item.seller.toLowerCase()===account.toLowerCase()} onClick={()=>buy(item)}>{busy==="buy-"+item.id?"Buying…":"Buy NFT"}</button>}
+        </div> : <div className="card-actions">
+          <button className="button-quiet" onClick={()=>setChosen(item)}>Details</button>
+          {account && item.owner.toLowerCase()===account.toLowerCase() && <>
+            <button className="button-primary" onClick={()=>openList(item)}>Sell</button>
+            <button className="button-quiet" onClick={()=>openAuction(item)}>Auction</button>
+          </>}
+        </div>}
+      </div>
+    </article>
+  );
+  const CollectionCard = ({item})=>(
+    <button className="collection-card" onClick={()=>{setCollectionFilter(item.address);setPage("Marketplace");}}>
+      <div className="collection-cover">{item.image?<img src={item.image} alt={item.name}/>:<div className="art-placeholder"><Sparkles size={30}/></div>}<span>{item.symbol}</span></div>
+      <div className="collection-card-body"><h3>{item.name}</h3><p>{item.totalMinted||0} minted · {item.maxSupply||"—"} supply</p><small>{short(item.address)}</small></div>
+    </button>
+  );
+
+  return <div className="app-shell">
+    <header className="topbar">
+      <a className="brand" href="#" onClick={e=>{e.preventDefault();setPage("Discover");setCollectionFilter("all");}}>
+        <img src="/litbazaar-logo.svg" alt=""/><span>LitBazaar</span><i>MARKET</i>
+      </a>
+      <nav className={mobileNav?"nav-links nav-open":"nav-links"}>
+        {nav.map(item=><button key={item} className={page===item?"nav-active":""} onClick={()=>{setPage(item);setMobileNav(false);}}>{item}</button>)}
+      </nav>
+      <div className="topbar-actions">
+        <a className="network-pill" href={EXPLORER} target="_blank" rel="noreferrer"><span/> LiteForge <b>4441</b></a>
+        <button className="wallet-button" onClick={connect}><Wallet size={16}/>{account?short(account):"Connect wallet"}</button>
+        <button className="mobile-menu" onClick={()=>setMobileNav(v=>!v)} aria-label="Toggle navigation">{mobileNav?<X/>:<Menu/>}</button>
+      </div>
+    </header>
+
+    <main className="main-content">
+      {error && <div className="notice notice-error"><span>{error}</span><button onClick={()=>setError("")}><X size={15}/></button></div>}
+      {toast && <div className="notice notice-info"><span>{toast}</span><button onClick={()=>setToast("")}><X size={15}/></button></div>}
+
+      {page==="Discover" && <section className="discover-page">
+        <div className="section-heading"><div><span className="eyebrow">LITVM · LITEFORGE TESTNET</span><h1>Discover NFTs</h1><p>Explore live collectibles and listings built on Litecoin.</p></div><button className="button-quiet" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading?"spin":""}/> Refresh</button></div>
+        <div className="discover-toolbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search NFTs or collections"/></div><span className="live-label"><i/> LIVE ON-CHAIN</span></div>
+        {loading && !listings.length ? <div className="loading-state"><LoaderCircle className="spin" size={24}/>Reading LiteForge contracts…</div> :
+          visibleListings.length ? <div className="nft-grid">{visibleListings.map(item=><NFTCard item={item} listed key={item.id}/>)}</div> :
+          <div className="empty-state"><ShoppingBag size={32}/><h2>No active listings yet</h2><p>When an NFT owner lists an item on the LitVerse Marketplace contract, it will appear here with its real on-chain price.</p><button className="button-quiet" onClick={()=>setPage("Marketplace")}>Explore marketplace</button></div>}
+      </section>}
+
+      {page==="Marketplace" && <section>
+        <div className="section-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h1>Marketplace</h1><p>Only active listings read from the deployed Marketplace contract.</p></div><button className="button-primary" onClick={()=>openList()}><Plus size={16}/> List an NFT</button></div>
+        <div className="filter-row"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search listings"/></div>
+          <select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
+          <select value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select>
+        </div>
+        {visibleListings.length?<div className="nft-grid">{visibleListings.map(item=><NFTCard item={item} listed key={item.id}/>)}</div>:<div className="empty-state"><ShoppingBag size={32}/><h2>No active listings found</h2><p>There are no matching live listings in the on-chain Marketplace contract.</p></div>}
+      </section>}
+
+      {page==="Auctions" && <section>
+        <div className="section-heading"><div><span className="eyebrow">ON-CHAIN BIDDING</span><h1>Auctions</h1><p>Live auctions and ended auctions awaiting finalization.</p></div><button className="button-primary" onClick={()=>openAuction()}><Plus size={16}/> Create auction</button></div>
+        {account && withdrawable>0n && <div className="withdraw-panel"><div><small>AVAILABLE AUCTION PROCEEDS</small><b>{fmt(withdrawable)} zkLTC</b></div><button className="button-primary" disabled={!!busy} onClick={async()=>{const c=await contracts();await transact("withdraw",()=>c.auction.withdraw());}}>Withdraw</button></div>}
+        {auctions.length ? <div className="auction-grid">{auctions.map(a=>{
+          const ended=a.end<=Date.now()/1000;
+          const isSeller=account&&a.seller.toLowerCase()===account.toLowerCase();
+          const isWinner=account&&a.bidder.toLowerCase()===account.toLowerCase();
+          return <article className="auction-card" key={a.id}><div className="auction-art">{a.image?<img src={a.image} alt={a.name}/>:<div className="art-placeholder"><Gavel size={28}/></div>}<span>{ended?"ENDED":"LIVE AUCTION"}</span></div><div className="auction-body"><small>{a.collectionName} · #{a.tokenId}</small><h3>{a.name}</h3><div className="auction-stats"><div><small>HIGH BID</small><b>{fmt(a.bid>0n?a.bid:a.reserve)} zkLTC</b></div><div><small>{ended?"ENDED":"ENDS"}</small><b>{new Date(a.end*1000).toLocaleString()}</b></div></div>
+          {!a.finalized && !ended && !isSeller && <div className="bid-row"><input placeholder="Bid in zkLTC" value={bidInputs[a.id]||""} onChange={e=>setBidInputs(v=>({...v,[a.id]:e.target.value}))}/><button className="button-primary" disabled={!account||!!busy} onClick={()=>placeBid(a)}>Bid</button></div>}
+          {!a.finalized && ended && <button className="button-primary full" disabled={!!busy} onClick={async()=>{const c=await contracts();await transact("finalize-"+a.id,()=>c.auction.finalizeAuction(BigInt(a.id)));}}>Finalize auction</button>}
+          {a.finalized && isWinner && !a.claimed && <button className="button-primary full" onClick={async()=>{const c=await contracts();await transact("claim-"+a.id,()=>c.auction.claimNFT(BigInt(a.id)));}}>Claim NFT</button>}
+          {!a.finalized && isSeller && a.bid===0n && <button className="button-quiet full" onClick={async()=>{const c=await contracts();await transact("auction-cancel-"+a.id,()=>c.auction.cancelAuction(BigInt(a.id)));}}>Cancel auction</button>}
+          </div></article>;
+        })}</div> : <div className="empty-state"><Gavel size={32}/><h2>No auctions found</h2><p>Active auctions will appear here after an NFT is transferred to the Auction contract with its reserve price and duration.</p></div>}
+      </section>}
+
+      {page==="Collections" && <section><div className="section-heading"><div><span className="eyebrow">FACTORY REGISTERED</span><h1>Collections</h1><p>Collections discovered from the deployed Collection Factory and primary NFT contract.</p></div></div>
+        <div className="collection-grid">{collections.map(c=><CollectionCard item={c} key={c.address}/>)}</div>
+        {!collections.length&&<div className="empty-state"><Grid2X2 size={32}/><h2>No collections found</h2><p>Collection records are read from the Factory contract.</p></div>}
+      </section>}
+
+      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Events fetched from LiteForge Explorer and decoded using the deployed contract ABIs.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
+        <div className="activity-list">{events.map((e,i)=><div className="activity-item" key={e.tx+":"+i}><span className="activity-icon"><Activity size={17}/></span><div><b>{e.label}</b><small>{e.detail?short(e.detail)+" · ":""}Block {e.block}</small></div><a href={EXPLORER+"/tx/"+e.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div>
+        {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>The Explorer did not return matching contract events. Listings and ownership are still read directly from contract state.</p></div>}
+      </section>}
+
+      {page==="My NFTs" && <section><div className="section-heading"><div><span className="eyebrow">YOUR WALLET</span><h1>My NFTs</h1><p>Ownership is verified directly with ERC-721 ownerOf.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
+        {!account?<div className="empty-state"><Wallet size={32}/><h2>Connect your wallet</h2><p>Connect MetaMask to view NFTs owned by your address.</p><button className="button-primary" onClick={connect}>Connect wallet</button></div>:
+          owned.length?<div className="nft-grid">{owned.map(item=><NFTCard item={item} key={item.collection+":"+item.id}/>)}</div>:<div className="empty-state"><ImagePlus size={32}/><h2>No NFTs in this wallet</h2><p>Mint a collection or buy an NFT to see it here.</p></div>}
+      </section>}
+
+      {page==="Create" && <section className="create-page"><div className="section-heading"><div><span className="eyebrow">CREATE ON LITFORGE</span><h1>Create an NFT</h1><p>Create a collection, mint the first NFT and attach metadata using the deployed contracts.</p></div></div>
+        <div className="create-layout"><div className="create-form">
+          <label>NFT name<input value={createName} onChange={e=>setCreateName(e.target.value)} placeholder="e.g. Litecoin Genesis"/></label>
+          <label>Description<textarea rows="3" value={createDescription} onChange={e=>setCreateDescription(e.target.value)} placeholder="Tell collectors about your NFT"/></label>
+          <div className="form-two"><label>Mint price (zkLTC)<input type="number" min="0" step="0.000001" value={createPrice} onChange={e=>setCreatePrice(e.target.value)}/></label><label>Total supply<input type="number" min="1" value={createSupply} onChange={e=>setCreateSupply(e.target.value)}/></label></div>
+          <div className="form-two"><label>Wallet mint limit<input type="number" min="1" value={createLimit} onChange={e=>setCreateLimit(e.target.value)}/></label><label>Start date<input type="datetime-local" value={startAt} onChange={e=>setStartAt(e.target.value)}/></label></div>
+          <label>End date<input type="datetime-local" value={endAt} onChange={e=>setEndAt(e.target.value)}/></label>
+          <label className="upload-box"><ImagePlus size={22}/><b>{art?art.name:"Upload NFT artwork"}</b><small>JPG, PNG, WEBP, GIF or AVIF · up to 10 MB</small><input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={e=>{const file=e.target.files?.[0];if(!file)return;if(file.size>10*1024*1024){setError("Artwork must be 10 MB or smaller.");return;}setArt(file);setArtPreview(URL.createObjectURL(file));}}/></label>
+          <button className="button-primary full" disabled={!account||!!busy||!art||!createName.trim()} onClick={doCreate}>{busy==="create"?"Creating on LiteForge…":"Create collection + mint NFT"}</button>
+          <small className="form-note">This flow uses four wallet transactions: create collection, mint, set token URI and reveal. Public mint does not accept an image URI, so metadata is attached using the collection owner's setTokenURI function.</small>
+        </div><div className="create-preview"><span className="eyebrow">PREVIEW</span>{artPreview?<img src={artPreview} alt="NFT preview"/>:<div className="preview-placeholder"><ImagePlus size={34}/><span>Your artwork preview</span></div>}<div><small>{createName||"Untitled NFT"}</small><h3>{createName||"Your NFT"}</h3><p>{createDescription||"Your NFT description will appear here."}</p><b>{createPrice||"0"} zkLTC</b></div></div></div>
+      </section>}
+
+      <footer className="site-footer"><span>LitBazaar <i>·</i> Built on LitVM</span><a href={EXPLORER} target="_blank" rel="noreferrer">LiteForge Explorer <ExternalLink size={13}/></a><span>Testnet · Chain 4441 · zkLTC</span></footer>
+    </main>
+
+    {modal==="list" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">SELL YOUR NFT</span><h2>List on Marketplace</h2><p>Choose an NFT you own and set its price. Listing uses one safeTransferFrom transaction with encoded price data—no separate approval transaction.</p><label>Your NFT<select value={listToken} onChange={e=>setListToken(e.target.value)}><option value="">Select NFT</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection.toLowerCase()+":"+n.id}>{n.name} · #{n.id}</option>)}</select></label><label>Price (zkLTC)<input type="number" min="0" step="0.000001" value={listPrice} onChange={e=>setListPrice(e.target.value)} placeholder="0.05"/></label><button className="button-primary full" disabled={!account||!!busy||!listToken||!listPrice} onClick={list}>{busy==="list"?"Confirm in wallet…":"List NFT"}</button></section></div>}
+    {modal==="auction" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">START AN AUCTION</span><h2>Create auction</h2><p>The NFT transfers directly to the Auction contract in one wallet transaction.</p><label>Your NFT<select value={auctionToken} onChange={e=>setAuctionToken(e.target.value)}><option value="">Select NFT</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection.toLowerCase()+":"+n.id}>{n.name} · #{n.id}</option>)}</select></label><label>Reserve price (zkLTC)<input type="number" min="0" step="0.000001" value={reserve} onChange={e=>setReserve(e.target.value)} placeholder="0.05"/></label><label>Duration<select value={duration} onChange={e=>setDuration(e.target.value)}><option value="3600">1 hour</option><option value="86400">1 day</option><option value="604800">7 days</option><option value="2592000">30 days</option></select></label><button className="button-primary full" disabled={!account||!!busy||!auctionToken||!reserve} onClick={createAuction}>Create auction</button></section></div>}
+    {chosen && <div className="modal-backdrop" onClick={()=>setChosen(null)}><section className="detail-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setChosen(null)}><X/></button>{chosen.image?<img src={chosen.image} alt={chosen.name}/>:<div className="preview-placeholder"><ImagePlus size={32}/></div>}<span className="eyebrow">NFT DETAILS</span><h2>{chosen.name}</h2><p>{chosen.description||"No description available."}</p><dl><dt>Token ID</dt><dd>#{chosen.tokenId||chosen.id}</dd><dt>Collection</dt><dd>{chosen.collectionName||collections.find(c=>c.address.toLowerCase()===chosen.collection?.toLowerCase())?.name||"LitBazaar"}</dd><dt>Owner</dt><dd>{short(chosen.owner||chosen.seller)}</dd><dt>Contract</dt><dd>{short(chosen.collection)}</dd></dl><a href={EXPLORER+"/address/"+chosen.collection} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></section></div>}
+    {loading && listings.length>0 && <div className="refresh-indicator"><LoaderCircle className="spin" size={14}/> Syncing on-chain data</div>}
+  </div>;
+}
 export default App;
