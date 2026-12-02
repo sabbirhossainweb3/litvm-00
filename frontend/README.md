@@ -1,37 +1,45 @@
-# LitVerse Frontend
+# LitBazaar — LitVM NFT Marketplace
 
-React + Vite frontend for the four LitVerse contracts in the repository.
+Fresh React + Vite dApp frontend for the deployed LitVerse contracts on LiteForge testnet.
 
 ## Run locally
 
-```bash
+```powershell
 cd frontend
-npm install
-cp .env.example .env
-npm run dev
+npm.cmd install
+Copy-Item .env.example .env
+npm.cmd run dev
 ```
-
-For Windows PowerShell, if script execution blocks npm commands, use `npm.cmd`.
 
 ## Vercel
 
-Set the Vercel project Root Directory to `frontend`. Framework preset: Vite. Build command: `npm run build`. Output directory: `dist`.
+- Root Directory: `frontend`
+- Framework: Vite
+- Build Command: `npm run build`
+- Output Directory: `dist`
 
-Set the variables from `.env.example` in Vercel Project Settings. The defaults in the source are copied from `scripts/verify-deployment.ts`; the app checks that each configured address has contract bytecode before loading. Verify these addresses against the current LiteForge deployment before production use.
+Configure the variables in `.env.example` in the Vercel project. Never put a wallet private key in frontend environment variables.
 
-## Contract alignment
+## Chain and deployed proxy addresses
 
-- Network: LiteForge, chain ID 4441, native currency zkLTC.
-- NFT: reads live sale price, max supply, minted count, wallet limit, sale start, pause and reveal state; public mint calls `publicMint(quantity)`.
-- Marketplace: uses `listNFT`, `buyNFT`, `cancelListing`, collection approval checks and ERC-721 operator approval.
-- Auction: uses `createAuction`, `placeBid`, `finalizeAuction`, `claimNFT`, `cancelAuction` and `withdraw`.
-- Collection factory: uses `createCollection`, `collectionCount`, `collections` and `CollectionCreated` events.
-- NFT metadata: the current NFT contract's `publicMint` does not accept a metadata URI. `setTokenURI` is owner-only. The UI therefore does not pretend that a public minter can attach an image; collection owners can set token URIs through the owner-only control.
+- LiteForge testnet, chain ID `4441`, native currency `zkLTC`
+- NFT proxy: `0xbf076fe848CE7Bf9864Ccf33Ae1A7EBb7ef697b6`
+- Marketplace proxy: `0x9914F5f46dd37Bf5F5a54b2B1eB7618c4897D3c4`
+- Auction proxy: `0x074CD851A0C05A4B8bbfBAC790bA5ca3E77725C2`
+- Collection Factory proxy: `0x8c0CDdFF0154042a3A9E16f68Ac71C46cD2DA1ea`
 
-## Honest data behavior
+## Contract-matched flows
 
-NFTs, listings, auctions and activity are read from contract calls and emitted events. If the RPC cannot return logs or a contract address has no bytecode, the UI shows an error/incomplete state instead of sample transactions.
+- Reads collections from the factory and NFT ownership/metadata from ERC-721 contracts.
+- Reads active marketplace records from `nextListingId()` and `listings(id)`; a confirmed sale disappears when the on-chain `active` flag becomes false.
+- Lists an NFT with a single `safeTransferFrom(owner, marketplace, tokenId, abi.encode(price))` transaction. No separate `setApprovalForAll` transaction is needed for this receiver-based flow.
+- Creates auctions with one `safeTransferFrom(owner, auction, tokenId, abi.encode(reservePrice, duration))` transaction.
+- Supports bidding, finalizing, claiming, cancellation and auction proceeds withdrawal.
+- Creates a collection with the factory's `createCollectionWithSaleEnd`, then mints, sets token URI and reveals using the deployed NFT contract's actual functions.
+- Activity is decoded from deployed contract events returned by the LiteForge Explorer. If event history is unavailable, the app does not fabricate activity.
 
-## Not included yet
+NFT artwork and metadata uploads use the configured Supabase Storage bucket `nft-media` and wallet sign-in. Configure the Supabase URL and publishable key in Vercel. The frontend does not contain any private keys.
 
-Community posts/comments/likes require a Supabase project URL, anon key and agreed database/storage policies. No fake community data is bundled.
+## Important
+
+The contracts are not redeployed or modified by this frontend change. Verify the configured proxy addresses against the current LiteForge deployment before production use.
