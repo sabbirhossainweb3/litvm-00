@@ -291,28 +291,40 @@ function App() {
       setNfts(items);
       setListings(liveListings);
       setAuctions(liveAuctions);
-      const activity = [];
-      const sources = [
-        ...cols.map(c=>[c.address,NFT_ABI,"NFTMinted","Minted NFT"]),
-        [ADDR.factory,FACTORY_ABI,"CollectionCreated","Created collection"],
-        [ADDR.market,MARKET_ABI,"NFTListed","Listed NFT"],
-        [ADDR.market,MARKET_ABI,"NFTSold","Purchased NFT"],
-        [ADDR.market,MARKET_ABI,"ListingCancelled","Cancelled listing"],
-        [ADDR.auction,AUCTION_ABI,"AuctionCreated","Created auction"],
-        [ADDR.auction,AUCTION_ABI,"BidPlaced","Placed bid"],
-        [ADDR.auction,AUCTION_ABI,"AuctionFinalized","Finalized auction"],
-        [ADDR.auction,AUCTION_ABI,"NFTClaimed","Claimed auction NFT"],
-        [ADDR.auction,AUCTION_ABI,"AuctionCancelled","Cancelled auction"]
-      ];
-      for (const [address,abi,eventName,label] of sources) {
-        try {
-          const iface = new Contract(address,abi,rpc).interface;
-          const rows = await readLogs(address,iface,eventName);
-          for (const row of rows) activity.push({label,tx:row.tx,block:row.block,detail:row.parsed.args?.to?.toString?.() || row.parsed.args?.buyer?.toString?.() || row.parsed.args?.seller?.toString?.() || row.parsed.args?.bidder?.toString?.() || row.parsed.args?.winner?.toString?.() || ""});
-        } catch(e) { console.warn("Activity event unavailable",eventName,e); }
-      }
-      activity.sort((a,b)=>b.block-a.block);
-      setEvents(activity);
+      // Activity history is non-critical for Discover/Marketplace. Load it in the
+      // background so a slow Explorer logs API cannot keep the marketplace spinner running.
+      const loadActivity = async () => {
+        const activity = [];
+        const sources = [
+          ...cols.map(c=>[c.address,NFT_ABI,"NFTMinted","Minted NFT"]),
+          [ADDR.factory,FACTORY_ABI,"CollectionCreated","Created collection"],
+          [ADDR.market,MARKET_ABI,"NFTListed","Listed NFT"],
+          [ADDR.market,MARKET_ABI,"NFTSold","Purchased NFT"],
+          [ADDR.market,MARKET_ABI,"ListingCancelled","Cancelled listing"],
+          [ADDR.auction,AUCTION_ABI,"AuctionCreated","Created auction"],
+          [ADDR.auction,AUCTION_ABI,"BidPlaced","Placed bid"],
+          [ADDR.auction,AUCTION_ABI,"AuctionFinalized","Finalized auction"],
+          [ADDR.auction,AUCTION_ABI,"NFTClaimed","Claimed auction NFT"],
+          [ADDR.auction,AUCTION_ABI,"AuctionCancelled","Cancelled auction"]
+        ];
+        const results = await Promise.all(sources.map(async ([address,abi,eventName,label]) => {
+          try {
+            const iface = new Contract(address,abi,rpc).interface;
+            const rows = await readLogs(address,iface,eventName);
+            return rows.map(row=>({
+              label,tx:row.tx,block:row.block,
+              detail:row.parsed.args?.to?.toString?.() || row.parsed.args?.buyer?.toString?.() || row.parsed.args?.seller?.toString?.() || row.parsed.args?.bidder?.toString?.() || row.parsed.args?.winner?.toString?.() || ""
+            }));
+          } catch(e) {
+            console.warn("Activity event unavailable",eventName,e);
+            return [];
+          }
+        }));
+        for (const rows of results) activity.push(...rows);
+        activity.sort((a,b)=>b.block-a.block);
+        setEvents(activity);
+      };
+      loadActivity().catch(e=>console.warn("Activity background load failed",e));
     } catch(e) {
       setError("Could not read live LiteForge data: "+(e.shortMessage || e.message || "RPC error"));
     } finally {
