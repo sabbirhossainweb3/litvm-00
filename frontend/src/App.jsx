@@ -145,6 +145,9 @@ function App() {
   
   const lock = useRef(false);
   const refreshAgain = useRef(false);
+  // Synchronous guard: React state updates are async, so a rapid double-click
+  // must not start two collection/mint workflows before the button rerenders.
+  const createLock = useRef(false);
 
   const owned = useMemo(()=>nfts.filter(n=>account && n.owner.toLowerCase()===account.toLowerCase()),[nfts,account]);
   const visibleListings = useMemo(()=>{
@@ -409,6 +412,8 @@ function App() {
     await transact("bid-"+a.id,()=>c.auction.placeBid(BigInt(a.id),{value:amount}));
   };
   const doCreate = async()=>{
+    if (createLock.current) return;
+    createLock.current = true;
     try {
       if (!wallet || !account) throw new Error("Connect your wallet first.");
       if (!createName.trim() || !art) throw new Error("Add an NFT name and artwork.");
@@ -460,7 +465,7 @@ function App() {
     } catch(e) {
       setError(e.shortMessage || e.reason || e.message || "NFT creation failed.");
       setToast("");
-    } finally {setBusy("");}
+    } finally {setBusy("");createLock.current=false;}
   };
   const openList = (item=null)=>{
     setError("");setListToken(item ? item.collection.toLowerCase()+":"+item.id : "");
