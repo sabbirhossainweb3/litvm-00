@@ -130,6 +130,7 @@ function App() {
   const [listPrice,setListPrice] = useState("");
   const [auctionToken,setAuctionToken] = useState("");
   const [reserve,setReserve] = useState("");
+  const [mintQuantity,setMintQuantity] = useState("1");
   const [duration,setDuration] = useState("86400");
   const [bidInputs,setBidInputs] = useState({});
   const [createName,setCreateName] = useState("");
@@ -230,6 +231,7 @@ function App() {
       for (const c of cols) {
         try {
           const nft = new Contract(c.address,NFT_ABI,rpc);
+          c.owner = await nft.owner().catch(()=>c.creator || "");
           const [total,maxSupply,collectionUri] = await Promise.all([
             nft.totalMinted(), nft.maxSupply().catch(()=>0n), nft.collectionMetadataURI().catch(()=>"")
           ]);
@@ -392,6 +394,27 @@ function App() {
     await transact("list",()=>nft["safeTransferFrom(address,address,uint256,bytes)"](account,ADDR.market,BigInt(item.id),data));
     setModal("");
   };
+  const mintMore = async()=>{
+    try {
+      if (!selectedCollectionData?.address) throw new Error("Select a collection first.");
+      if (!/^\\d+$/.test(mintQuantity) || BigInt(mintQuantity) < 1n) throw new Error("Mint quantity must be a positive whole number.");
+      const quantity = BigInt(mintQuantity);
+      const c = await contracts();
+      const nft = c.nft(selectedCollectionData.address);
+      const [owner, price, minted, cap, limit, walletMinted, start, end] = await Promise.all([
+        nft.owner(), nft.mintPrice(), nft.totalMinted(), nft.maxSupply(), nft.walletLimit(),
+        nft.walletMinted(account), nft.saleStartTime(), nft.saleEndTime()
+      ]);
+      if (owner.toLowerCase() !== account.toLowerCase()) throw new Error("Only the collection owner can mint more NFTs.");
+      if (minted + quantity > cap) throw new Error("This quantity exceeds the remaining collection supply.");
+      if (walletMinted + quantity > limit) throw new Error("This quantity exceeds your wallet mint limit.");
+      const now = BigInt(Math.floor(Date.now()/1000));
+      if (now < start) throw new Error("The mint sale has not started yet.");
+      if (end > 0n && now > end) throw new Error("The mint sale has ended.");
+      await transact("mint-more",()=>nft.publicMint(quantity,{value:price*quantity}));
+      setModal("");
+    } catch(e) { setError(e.shortMessage || e.reason || e.message || "Mint failed."); }
+  };
   const createAuction = async()=>{
     const item = owned.find(n=>n.collection.toLowerCase()+":"+n.id===auctionToken);
     if (!item) {setError("Select an NFT owned by this wallet.");return;}
@@ -546,7 +569,7 @@ function App() {
       </section>}
 
       {page==="Marketplace" && <section>
-        <div className="section-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h1>Marketplace</h1><p>Only active listings read from the deployed Marketplace contract.</p></div><button className="button-primary" onClick={()=>openList()}><Plus size={16}/> List an NFT</button></div>
+        <div className="section-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h1>Marketplace</h1><p>Only active listings read from the deployed Marketplace contract. List NFTs from My NFTs.</p></div></div>
         <div className="filter-row"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search listings"/></div>
           <select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
           <select value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select>
@@ -577,7 +600,7 @@ function App() {
 
       {page==="Collection" && <section>
         <div className="section-heading"><div><span className="eyebrow">COLLECTION DETAILS</span><h1>{selectedCollectionData?.name || "Collection"}</h1><p>{selectedCollectionData?.symbol || ""} · {selectedCollectionNfts.length} minted NFTs · {selectedCollectionData?.maxSupply || "—"} supply</p></div><button className="button-quiet" onClick={()=>setPage("Collections")}><ArrowLeft size={15}/> Back to collections</button></div>
-        <div className="collection-detail-meta"><span>Contract: {short(selectedCollectionData?.address || selectedCollection)}</span><a href={EXPLORER+"/address/"+(selectedCollectionData?.address || selectedCollection)} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></div>
+        <div className="collection-detail-meta"><span>Contract: {short(selectedCollectionData?.address || selectedCollection)}</span><div className="collection-detail-actions">{account && selectedCollectionData?.owner?.toLowerCase()===account.toLowerCase() && <button className="button-primary" onClick={()=>{setMintQuantity("1");setModal("mint");}}>Mint more</button>}<a href={EXPLORER+"/address/"+(selectedCollectionData?.address || selectedCollection)} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></div>
         {selectedCollectionNfts.length ? <div className="nft-grid">{selectedCollectionNfts.map(nft=>{const listing=listings.find(l=>l.collection.toLowerCase()===nft.collection.toLowerCase() && l.tokenId===nft.id);const item=listing?{...nft,...listing,tokenId:nft.id}:nft;return <NFTCard item={item} listed={!!listing} key={nft.collection+":"+nft.id}/>;})}</div> : <div className="empty-state"><ImagePlus size={32}/><h2>No minted NFTs found</h2><p>This collection has no readable minted token records yet.</p></div>}
       </section>}
 
@@ -607,6 +630,7 @@ function App() {
       <footer className="site-footer"><span>LitBazaar <i>·</i> Built on LitVM</span><a href={EXPLORER} target="_blank" rel="noreferrer">LiteForge Explorer <ExternalLink size={13}/></a><span>Testnet · Chain 4441 · zkLTC</span></footer>
     </main>
 
+    {modal==="mint" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">COLLECTION MINT</span><h2>Mint more NFTs</h2><p>Total supply is the collection cap. Only the collection owner can mint, and the contract enforces remaining supply, wallet limit, sale window and exact mint price.</p><label>Quantity<input type="number" min="1" step="1" value={mintQuantity} onChange={e=>setMintQuantity(e.target.value)} placeholder="1"/></label><button className="button-primary full" disabled={!account||!!busy||!mintQuantity||!/^\\d+$/.test(mintQuantity)||BigInt(mintQuantity||"0")<1n} onClick={mintMore}>{busy==="mint-more"?"Minting…":"Mint NFTs"}</button></section></div>}
     {modal==="list" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">SELL YOUR NFT</span><h2>List on Marketplace</h2><p>Choose an NFT you own and set its price. Listing uses one safeTransferFrom transaction with encoded price data—no separate approval transaction.</p><label>Your NFT<select value={listToken} onChange={e=>setListToken(e.target.value)}><option value="">Select NFT</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection.toLowerCase()+":"+n.id}>{n.name} · #{n.id}</option>)}</select></label><label>Price (zkLTC)<input type="number" min="0" step="0.000001" value={listPrice} onChange={e=>setListPrice(e.target.value)} placeholder="0.05"/></label><button className="button-primary full" disabled={!account||!!busy||!listToken||!listPrice} onClick={list}>{busy==="list"?"Confirm in wallet…":"List NFT"}</button></section></div>}
     {modal==="auction" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">START AN AUCTION</span><h2>Create auction</h2><p>The NFT transfers directly to the Auction contract in one wallet transaction.</p><label>Your NFT<select value={auctionToken} onChange={e=>setAuctionToken(e.target.value)}><option value="">Select NFT</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection.toLowerCase()+":"+n.id}>{n.name} · #{n.id}</option>)}</select></label><label>Reserve price (zkLTC)<input type="number" min="0" step="0.000001" value={reserve} onChange={e=>setReserve(e.target.value)} placeholder="0.05"/></label><label>Duration<select value={duration} onChange={e=>setDuration(e.target.value)}><option value="3600">1 hour</option><option value="86400">1 day</option><option value="604800">7 days</option><option value="2592000">30 days</option></select></label><button className="button-primary full" disabled={!account||!!busy||!auctionToken||!reserve} onClick={createAuction}>Create auction</button></section></div>}
     {chosen && <div className="modal-backdrop" onClick={()=>setChosen(null)}><section className="detail-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setChosen(null)}><X/></button>{chosen.image?<img src={chosen.image} alt={chosen.name}/>:<div className="preview-placeholder"><ImagePlus size={32}/></div>}<span className="eyebrow">NFT DETAILS</span><h2>{chosen.name}</h2><p>{chosen.description||"No description available."}</p><dl><dt>Token ID</dt><dd>#{chosen.tokenId||chosen.id}</dd><dt>Collection</dt><dd>{chosen.collectionName||collections.find(c=>c.address.toLowerCase()===chosen.collection?.toLowerCase())?.name||"LitBazaar"}</dd><dt>Owner</dt><dd>{short(chosen.owner||chosen.seller)}</dd><dt>Contract</dt><dd>{short(chosen.collection)}</dd></dl><a href={EXPLORER+"/address/"+chosen.collection} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></section></div>}
