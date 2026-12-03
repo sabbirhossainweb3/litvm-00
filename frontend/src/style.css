@@ -486,3 +486,131 @@ body{
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
 }
+
+
+/* LitBazaar — Magic Eden-inspired global palette (visual only) */
+:root{
+  color-scheme:dark;
+  --bg:#08080d;
+  --panel:#111118;
+  --panel2:#191922;
+  --line:#2b2935;
+  --muted:#9693a2;
+  --lime:#9945ff;
+  --lime2:#7d2fe0;
+  --purple:#c28aff;
+}
+html,body,#root{background:#08080d;color:#f7f6fa}
+body{
+  background:
+    radial-gradient(ellipse 65% 35% at 50% -18%,rgba(153,69,255,.14),transparent 72%),
+    radial-gradient(ellipse 30% 25% at 100% 35%,rgba(232,72,255,.055),transparent 75%),
+    #08080d;
+  color:#f7f6fa;
+}
+.topbar{background:rgba(8,8,13,.94);border-bottom:1px solid #292532;box-shadow:0 8px 30px #0005}
+.brand i{color:#c58cff;border-color:#58347e;background:#21142e}
+.nav-links button{color:#aaa6b5}
+.nav-links button:hover,.nav-links .nav-active{background:#21172d;color:#fff}
+.nav-links .nav-active{box-shadow:inset 0 -2px #9945ff}
+.network-pill{background:#111118;border-color:#34303f;color:#d0cbd8}
+.network-pill span,.live-label i{background:#55d6a4;box-shadow:0 0 10px #55d6a466}
+.network-pill b{color:#c28aff}
+.wallet-button,.button-primary{
+  background:linear-gradient(115deg,#a855f7,#8738e8 65%,#7130cf);
+  color:#fff;border:1px solid #c18aff55;box-shadow:0 6px 20px #9945ff35
+}
+.wallet-button:hover,.button-primary:hover{background:linear-gradient(115deg,#bd7aff,#9945ff 65%,#813be2);color:#fff;box-shadow:0 9px 26px #9945ff55}
+.button-primary:disabled,.wallet-button:disabled{opacity:.48;box-shadow:none}
+.button-quiet{background:#191820;border-color:#35313f;color:#e9e5ef}
+.button-quiet:hover{background:#24202d;border-color:#9945ff;color:#fff}
+.eyebrow{color:#c28aff}
+.market-welcome{background:linear-gradient(115deg,#21152e,#121119 58%,#1b1425);border-color:#563475;box-shadow:0 18px 55px #0006}
+.market-welcome:after{border-color:#c28aff20;box-shadow:0 0 0 35px #c28aff08,0 0 0 75px #c28aff05}
+.market-welcome h1,.section-heading h1{color:#fff}
+.market-welcome p,.section-heading p{color:#aaa5b4}
+.market-stats>div,.discover-volume-strip>div{background:linear-gradient(145deg,#191720,#111118);border-color:#302b3a;box-shadow:0 10px 30px #0004}
+.market-stats>div b,.discover-volume-strip>div b{color:#fff}
+.market-stats>div b i,.discover-volume-strip>div b i{color:#c28aff}
+.market-section-head h2,.recent-listings-heading h2{color:#f8f6fb}
+.search-box{background:#111118;border-color:#302c39;color:#a7a1b0}
+.search-box:focus-within{border-color:#9945ff;box-shadow:0 0 0 3px #9945ff22}
+.search-box input{color:#fff}
+.marketplace-filters select,.filter-row select,.bid-row input{background:#111118;border-color:#35313f;color:#f2eff6}
+.nft-card,.marketplace-page .nft-card,.magic-market-home .nft-card{
+  background:linear-gradient(160deg,#191820,#111118);border-color:#302c39;box-shadow:0 9px 28px #0005
+}
+.nft-card:hover,.marketplace-page .nft-card:hover,.magic-market-home .nft-card:hover{
+  border-color:#9945ff;box-shadow:0 16px 40px #0008
+}
+.artwork,.marketplace-page .artwork,.magic-market-home .artwork{background:#191720}
+.art-tag{background:#0a0910df;border-color:#c28aff42;color:#e9d7ff}
+.art-open{background:#0a0910df;color:#e1c4ff}
+.art-placeholder{background:radial-gradient(circle at 50% 28%,#39234e,#17141d 72%);color:#c28aff}
+.nft-card-title h3,.collection-table-name,.auction-body h3,.collection-card-body h3{color:#f8f6fb}
+.nft-card-title small,.owner-line span,.price-line small{color:#a09baa}
+.token-number{background:#211a29;border-color:#40334d;color:#d5c4e5}
+.price-line,.owner-line,.auction-stats{border-top-color:#302c39}
+.price-line b,.auction-stats b{color:#fff}
+.price-line b i,.table-price b{color:#c28aff}
+.price-line>span{color:#a7a1af}
+.collections-table-wrap,.activity-list{background:#111118;border-color:#302c39;box-shadow:0 12px 34px #0005}
+.collections-table th{background:#191720;color:#aaa3b2;border-bottom-color:#302c39}
+.collections-table td{color:#e9e5ee;border-bottom-color:#292532}
+.collections-table tbody tr:hover{background:#211a29}
+.collection-table-icon{background:#281a36;color:#c28aff}
+.collection-table-name small,.table-sub,.table-price small{color:#a09baa}
+.collection-card,.auction-card{background:linear-gradient(160deg,#191820,#111118);border-color:#302c39;box-shadow:0 9px 28px #0005}
+.collection-card:hover,.auction-card:hover{border-color:#9945ff;box-shadow:0 16px 38px #0007}
+.collection-cover,.auction-art{background:#191720}
+.collection-cover>span,.auction-art>span{background:#0a0910df;border-color:#ffffff22;color:#eee7f5}
+.collection-card-body p,.collection-card-body small,.auction-body>small,.auction-stats small{color:#a09baa}
+.collection-metrics>div,.collection-detail-meta{background:#111118;border-color:#302c39}
+.collection-metrics small{color:#a09baa}
+.collection-metrics b{color:#f7f4fa}
+.collection-detail-meta{color:#aaa4b2}
+.collection-detail-meta a,.collection-detail-actions a,.detail-card>a{color:#c28aff}
+.activity-list{border-color:#302c39}
+.activity-item{border-bottom-color:#302c39}
+.activity-icon{background:#281a36;color:#c28aff}
+.activity-item b{color:#f6f2fa}
+.activity-item small{color:#a09baa}
+.activity-item>a{color:#c28aff}
+.profile-panel,.create-form,.create-preview{background:linear-gradient(145deg,#191820,#111118);border-color:#302c39}
+.profile-avatar{border-color:#70449a}
+.profile-trigger{background:#191820;border-color:#3a3444}
+.profile-trigger-active{border-color:#9945ff;box-shadow:0 0 0 2px #9945ff40}
+.profile-photo-pick{background:#211a29;border-color:#453450;color:#d8baff}
+.profile-fields label,.create-form label{color:#c6c0cd}
+.profile-fields input,.create-form input,.create-form textarea,.modal-card input,.modal-card select{
+  background:#0c0b11;border-color:#393342;color:#f7f4fa
+}
+.profile-fields input:focus,.create-form input:focus,.create-form textarea:focus,.modal-card input:focus,.modal-card select:focus{outline:1px solid #9945ff;border-color:#9945ff}
+.profile-tabs{border-bottom-color:#302c39}
+.profile-tabs>button:not(.profile-refresh){color:#a7a1b0}
+.profile-tabs>button.profile-tab-active{color:#fff;border-bottom-color:#9945ff}
+.profile-tabs>button span{color:#c28aff}
+.upload-box{background:linear-gradient(135deg,#241632,#17131f);border-color:#8743bd;color:#d6b3ff!important}
+.upload-box small{color:#b3a0c3}
+.create-preview b{color:#c28aff}
+.notice-error{background:#351c2a;border-color:#75445f;color:#ffc6d8}
+.notice-info{background:#21172d;border-color:#603b83;color:#e3c9ff}
+.empty-state,.loading-state{background:linear-gradient(145deg,#15131b,#111118);border-color:#41364c;color:#aaa4b2}
+.empty-state h2{color:#f8f6fb}
+.empty-state p{color:#aaa4b2}
+.modal-backdrop{background:#030207e8}
+.modal-card,.detail-card{background:linear-gradient(150deg,#1c1922,#111118);border-color:#493858;box-shadow:0 28px 100px #000d}
+.modal-close{background:#28212f;border-color:#493858;color:#f3eaff}
+.modal-card h2,.detail-card h2{color:#fff}
+.modal-card p,.detail-card p,.detail-card dt{color:#aaa4b2}
+.detail-card dl{color:#f2edf6}
+.withdraw-panel{background:#172a29;border-color:#326b61}
+.withdraw-panel small{color:#a3d5c8}.withdraw-panel b{color:#c2f8e9}
+.refresh-indicator{background:#172a29;border-color:#326b61;color:#c2f8e9}
+.site-footer{border-top-color:#302c39;color:#9993a2}
+.site-footer i{color:#c28aff}
+.collection-placeholder{background:linear-gradient(135deg,#39234e,#15131b);color:#c28aff}
+@media(max-width:800px){
+  .topbar{background:rgba(8,8,13,.97)}
+  .nav-links{background:#111118;border-bottom-color:#302c39}
+}
