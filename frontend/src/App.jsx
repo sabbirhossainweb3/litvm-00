@@ -348,11 +348,14 @@ function App() {
     else rows.sort((a,b)=>Number(b.id)-Number(a.id));
     return rows;
   },[listings,collectionFilter,search,sort,hiddenCollections]);
+  // Home's Top Collections must only include collections with at least one
+  // currently active Marketplace listing. Unlisted collections stay in the
+  // Collections directory and Profile, but are not promoted on Home.
   const collectionRows = useMemo(()=>collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=>{
     const rows=listings.filter(l=>l.collection.toLowerCase()===c.address.toLowerCase());
     const floor=rows.reduce((min,l)=>min===null||l.price<min?l.price:min,null);
     return {...c,listedCount:rows.length,floorPrice:floor};
-  }).sort((a,b)=>b.listedCount-a.listedCount || b.totalMinted-a.totalMinted),[collections,listings,hiddenCollections]);
+  }).filter(c=>c.listedCount>0).sort((a,b)=>b.listedCount-a.listedCount || b.totalMinted-a.totalMinted),[collections,listings,hiddenCollections]);
   const currentCollection = useMemo(()=>collections.find(c=>c.address.toLowerCase()===collectionFilter.toLowerCase()),[collections,collectionFilter]);
   const selectedCollectionData = useMemo(()=>collections.find(c=>c.address.toLowerCase()===selectedCollection.toLowerCase()),[collections,selectedCollection]);
   const selectedCollectionNfts = useMemo(()=>nfts.filter(n=>n.collection.toLowerCase()===selectedCollection.toLowerCase()),[nfts,selectedCollection]);
@@ -813,31 +816,44 @@ function App() {
       {error && <div className="notice notice-error"><span>{error}</span><button onClick={()=>setError("")}><X size={15}/></button></div>}
       {toast && <div className="notice notice-info"><span>{toast}</span><button onClick={()=>setToast("")}><X size={15}/></button></div>}
 
-      {page==="Discover" && <section className="discover-page">
-        <div className="section-heading"><div><span className="eyebrow">LITVM · LITEFORGE TESTNET</span><h1>Top Collections</h1><p>Live collection stats from LitBazaar contracts · Prices in zkLTC.</p></div><button className="button-quiet" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading?"spin":""}/> Refresh</button></div>
-        <div className="discover-volume-strip"><div><span className="eyebrow">RECENT SALES VOLUME</span><b>{fmt(recentSalesVolume)} <i>zkLTC</i></b><small>Rolling last 10,000 LiteForge blocks</small></div><div><span className="eyebrow">ACTIVE LISTINGS</span><b>{visibleListings.length.toLocaleString()}</b><small>Currently live on Marketplace</small></div></div>
-        <div className="discover-toolbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search collections or NFTs"/></div><span className="live-label"><i/> LIVE ON-CHAIN</span></div>
+      {page==="Discover" && <section className="discover-page magic-market-home">
+        <div className="market-welcome">
+          <div><span className="eyebrow">LITVM · LITEFORGE TESTNET</span><h1>Discover NFTs</h1><p>Explore live collections and NFTs trading on LitBazaar.</p></div>
+          <button className="button-quiet" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading?"spin":""}/> Refresh data</button>
+        </div>
+        <div className="discover-volume-strip market-stats">
+          <div><span className="eyebrow">RECENT SALES VOLUME</span><b>{fmt(recentSalesVolume)} <i>zkLTC</i></b><small>Rolling last 10,000 LiteForge blocks</small></div>
+          <div><span className="eyebrow">ACTIVE LISTINGS</span><b>{visibleListings.length.toLocaleString()}</b><small>Live NFTs available to collect</small></div>
+          <div><span className="eyebrow">LIVE COLLECTIONS</span><b>{collectionRows.length.toLocaleString()}</b><small>Visible collections on LitBazaar</small></div>
+        </div>
+        <div className="market-section-head"><div><span className="eyebrow">TRENDING ON LITBAZAAR</span><h2>Top Collections</h2><p>Ranked by active listings and minted supply · Live contract data.</p></div><span className="live-label"><i/> LIVE ON-CHAIN</span></div>
+        <div className="discover-toolbar market-searchbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search collections or NFTs"/></div></div>
         {loading && !collections.length ? <div className="loading-state"><LoaderCircle className="spin" size={24}/>Reading LiteForge contracts…</div> :
-          <div className="collections-table-wrap"><table className="collections-table"><thead><tr><th>Collection</th><th>Floor price</th><th>Size</th><th>Listed</th></tr></thead><tbody>
+          <div className="collections-table-wrap"><table className="collections-table"><thead><tr><th># / Collection</th><th>Floor price</th><th>Items</th><th>Listed</th></tr></thead><tbody>
             {collectionRows.filter(c=>(c.name+" "+c.symbol).toLowerCase().includes(search.toLowerCase())).map((c,index)=><tr key={c.address}>
-              <td><button className="collection-table-name" onClick={()=>{setSelectedCollection(c.address);setPage("Collection");}}>{c.image?<img src={c.image} alt=""/>:<span className="collection-table-icon"><ShoppingBag size={17}/></span>}<span><b>{c.name}</b><small>{c.symbol||short(c.address)}</small></span></button></td>
-              <td className="table-price">{c.floorPrice===null?<span className="no-floor">No listings</span>:<><b>{fmt(c.floorPrice)}</b><small>zkLTC</small></>}</td>
-              <td><b>{Number(c.totalMinted||0).toLocaleString()}</b><small className="table-sub"> NFTs</small></td>
-              <td><b>{c.listedCount}</b><small className="table-sub"> / {Number(c.totalMinted||0)}</small></td>
+              <td><div className="ranked-collection"><span className="collection-rank">{index+1}</span><button className="collection-table-name" onClick={()=>{setSelectedCollection(c.address);setPage("Collection");}}>{c.image?<img src={c.image} alt=""/>:<span className="collection-table-icon"><ShoppingBag size={17}/></span>}<span><b>{c.name}</b><small>{c.symbol||short(c.address)}</small></span></button></div></td>
+              <td className="table-price">{c.floorPrice===null?<span className="no-floor">—</span>:<><b>{fmt(c.floorPrice)}</b><small>zkLTC</small></>}</td>
+              <td><b>{Number(c.totalMinted||0).toLocaleString()}</b></td>
+              <td><b>{c.listedCount.toLocaleString()}</b></td>
             </tr>)}
-            {!collectionRows.length&&<tr><td colSpan="4" className="table-empty">No collections found on the configured contracts yet.</td></tr>}
+            {!collectionRows.length&&<tr><td colSpan="4" className="table-empty">No visible collections found on the configured contracts.</td></tr>}
           </tbody></table></div>}
-        <div className="recent-listings-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h2>Recently Listed NFTs</h2><p>Only active listings, with prices read directly from the Marketplace contract.</p></div><button className="button-quiet" onClick={()=>setPage("Marketplace")}>View marketplace <ArrowUpRight size={14}/></button></div>
+        <div className="recent-listings-heading market-listings-heading"><div><span className="eyebrow">FRESH FROM THE MARKET</span><h2>Recently Listed NFTs</h2><p>Buy directly from active on-chain listings.</p></div><button className="button-quiet" onClick={()=>setPage("Marketplace")}>Explore marketplace <ArrowUpRight size={14}/></button></div>
         {visibleListings.length ? <div className="nft-grid">{visibleListings.slice(0,8).map(item=><NFTCard item={item} listed key={item.id}/>)}</div> :
           <div className="empty-state compact-empty"><ShoppingBag size={28}/><h2>No active listings yet</h2><p>When an NFT is listed on LitBazaar, it will appear here with its live on-chain price.</p></div>}
       </section>}
 
-      {page==="Marketplace" && <section>
-        <div className="section-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h1>Marketplace</h1><p>Only active listings read from the deployed Marketplace contract. List NFTs from My NFTs.</p></div></div>
-        <div className="filter-row"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search listings"/></div>
-          <select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
-          <select value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select>
+      {page==="Marketplace" && <section className="marketplace-page">
+        <div className="market-welcome"><div><span className="eyebrow">LITBAZAAR · SECONDARY MARKET</span><h1>Explore NFTs</h1><p>Discover and collect NFTs listed by the LitBazaar community.</p></div><span className="live-label"><i/> LIVE ON-CHAIN</span></div>
+        <div className="discover-volume-strip market-stats market-stats-compact">
+          <div><span className="eyebrow">RECENT SALES VOLUME</span><b>{fmt(recentSalesVolume)} <i>zkLTC</i></b><small>Rolling last 10,000 LiteForge blocks</small></div>
+          <div><span className="eyebrow">AVAILABLE TO BUY</span><b>{visibleListings.length.toLocaleString()}</b><small>Active listings across visible collections</small></div>
         </div>
+        <div className="marketplace-toolbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search NFTs or collections"/></div>
+          <div className="marketplace-filters"><select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
+          <select value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select></div>
+        </div>
+        <div className="market-section-head marketplace-results-head"><div><span className="eyebrow">LIVE LISTINGS</span><h2>All NFTs</h2><p>{visibleListings.length.toLocaleString()} items currently available.</p></div></div>
         {visibleListings.length?<div className="nft-grid">{visibleListings.map(item=><NFTCard item={item} listed key={item.id}/>)}</div>:<div className="empty-state"><ShoppingBag size={32}/><h2>No active listings found</h2><p>There are no matching live listings in the on-chain Marketplace contract.</p></div>}
       </section>}
 
