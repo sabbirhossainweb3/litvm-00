@@ -88,24 +88,41 @@ async function metadata(uri) {
 }
 async function readLogs(address, iface, eventName) {
   const topic = iface.getEvent(eventName).topicHash;
-  let cursor = null;
-  const out = [];
-  for (let page=0; page<100; page++) {
-    const params = new URLSearchParams({topic});
-    if (cursor) for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
-    const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs?"+params.toString(), {headers:{Accept:"application/json"},cache:"no-store"});
-    if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
-    const data = await response.json();
-    for (const item of data.items || []) {
-      try {
-        const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
-        out.push({parsed,tx:item.transaction_hash,block:Number(item.block_number)});
-      } catch {}
+  // Use the chain RPC as the source of truth. Explorer address-log endpoints on
+  // this testnet have returned empty/error responses for valid marketplace events.
+  const latest = await rpc.getBlockNumber();
+  const from = Math.max(0, latest - 100000);
+  const scan = async (chunkSize) => {
+    const out = [];
+    for (let fromBlock = from; fromBlock <= latest; fromBlock += chunkSize) {
+      const toBlock = Math.min(latest, fromBlock + chunkSize - 1);
+      const logs = await rpc.getLogs({
+        address,
+        topics: [topic],
+        fromBlock,
+        toBlock
+      });
+      for (const log of logs) {
+        try {
+          const parsed = iface.parseLog({topics:log.topics,data:log.data});
+          if (parsed) out.push({parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)});
+        } catch (error) {
+          console.warn("Could not decode",eventName,"log",error);
+        }
+      }
     }
-    cursor = data.next_page_params;
-    if (!cursor || !(data.items || []).length) return out;
+    return out;
+  };
+  try {
+    // 10k block windows are supported by the LiteForge RPC; retry smaller
+    // windows if the provider enforces a stricter eth_getLogs range.
+    return await scan(10000);
+  } catch (firstError) {
+    try { return await scan(2000); }
+    catch (secondError) {
+      throw new Error("LiteForge RPC log scan failed ("+(secondError.shortMessage || secondError.message)+"); initial scan: "+(firstError.shortMessage || firstError.message));
+    }
   }
-  throw new Error("Explorer event pagination exceeded 100 pages.");
 }
 function App() {
   const [page,setPage] = useState("Discover");
@@ -130,6 +147,7 @@ function App() {
   const [listPrice,setListPrice] = useState("");
   const [auctionToken,setAuctionToken] = useState("");
   const [reserve,setReserve] = useState("");
+  const [mintQuantity,setMintQuantity] = useState("1");
   const [duration,setDuration] = useState("86400");
   const [bidInputs,setBidInputs] = useState({});
   const [createName,setCreateName] = useState("");
@@ -160,6 +178,11 @@ function App() {
     else rows.sort((a,b)=>Number(b.id)-Number(a.id));
     return rows;
   },[listings,collectionFilter,search,sort]);
+  const collectionRows = useMemo(()=>collections.map(c=>{
+    const rows=listings.filter(l=>l.collection.toLowerCase()===c.address.toLowerCase());
+    const floor=rows.reduce((min,l)=>min===null||l.price<min?l.price:min,null);
+    return {...c,listedCount:rows.length,floorPrice:floor};
+  }).sort((a,b)=>b.listedCount-a.listedCount || b.totalMinted-a.totalMinted),[collections,listings]);
   const currentCollection = useMemo(()=>collections.find(c=>c.address.toLowerCase()===collectionFilter.toLowerCase()),[collections,collectionFilter]);
   const selectedCollectionData = useMemo(()=>collections.find(c=>c.address.toLowerCase()===selectedCollection.toLowerCase()),[collections,selectedCollection]);
   const selectedCollectionNfts = useMemo(()=>nfts.filter(n=>n.collection.toLowerCase()===selectedCollection.toLowerCase()),[nfts,selectedCollection]);
@@ -230,6 +253,7 @@ function App() {
       for (const c of cols) {
         try {
           const nft = new Contract(c.address,NFT_ABI,rpc);
+          c.owner = await nft.owner().catch(()=>c.creator || "");
           const [total,maxSupply,collectionUri] = await Promise.all([
             nft.totalMinted(), nft.maxSupply().catch(()=>0n), nft.collectionMetadataURI().catch(()=>"")
           ]);
@@ -300,6 +324,7 @@ function App() {
       // background so a slow Explorer logs API cannot keep the marketplace spinner running.
       const loadActivity = async () => {
         const activity = [];
+        const failures = [];
         const sources = [
           ...cols.map(c=>[c.address,NFT_ABI,"NFTMinted","Minted NFT"]),
           [ADDR.factory,FACTORY_ABI,"CollectionCreated","Created collection"],
@@ -324,13 +349,17 @@ function App() {
               return {label,tx:row.tx,block:row.block,detail};
             });
           } catch(e) {
-            console.warn("Activity event unavailable",eventName,e);
+            console.error("Activity event unavailable",eventName,e);
+            failures.push(eventName+": "+(e.shortMessage || e.message || "RPC log query failed"));
             return [];
           }
         }));
         for (const rows of results) activity.push(...rows);
-        activity.sort((a,b)=>b.block-a.block);
+        activity.sort((a,b)=>b.block-a.block || b.logIndex-a.logIndex);
         setEvents(activity);
+        if (failures.length) {
+          setError("Some Activity events could not be loaded from LiteForge RPC: "+failures.join(" | "));
+        }
       };
       loadActivity().catch(e=>console.warn("Activity background load failed",e));
     } catch(e) {
@@ -391,6 +420,27 @@ function App() {
     const nft=c.nft(item.collection);
     await transact("list",()=>nft["safeTransferFrom(address,address,uint256,bytes)"](account,ADDR.market,BigInt(item.id),data));
     setModal("");
+  };
+  const mintMore = async()=>{
+    try {
+      if (!selectedCollectionData?.address) throw new Error("Select a collection first.");
+      if (!/^\d+$/.test(mintQuantity) || BigInt(mintQuantity) < 1n) throw new Error("Mint quantity must be a positive whole number.");
+      const quantity = BigInt(mintQuantity);
+      const c = await contracts();
+      const nft = c.nft(selectedCollectionData.address);
+      const [owner, price, minted, cap, limit, walletMinted, start, end] = await Promise.all([
+        nft.owner(), nft.mintPrice(), nft.totalMinted(), nft.maxSupply(), nft.walletLimit(),
+        nft.walletMinted(account), nft.saleStartTime(), nft.saleEndTime()
+      ]);
+      if (owner.toLowerCase() !== account.toLowerCase()) throw new Error("Only the collection owner can mint more NFTs.");
+      if (minted + quantity > cap) throw new Error("This quantity exceeds the remaining collection supply.");
+      if (walletMinted + quantity > limit) throw new Error("This quantity exceeds your wallet mint limit.");
+      const now = BigInt(Math.floor(Date.now()/1000));
+      if (now < start) throw new Error("The mint sale has not started yet.");
+      if (end > 0n && now > end) throw new Error("The mint sale has ended.");
+      const success = await transact("mint-more",()=>nft.publicMint(quantity,{value:price*quantity}));
+      if (success) setModal("");
+    } catch(e) { setError(e.shortMessage || e.reason || e.message || "Mint failed."); }
   };
   const createAuction = async()=>{
     const item = owned.find(n=>n.collection.toLowerCase()+":"+n.id===auctionToken);
@@ -538,15 +588,25 @@ function App() {
       {toast && <div className="notice notice-info"><span>{toast}</span><button onClick={()=>setToast("")}><X size={15}/></button></div>}
 
       {page==="Discover" && <section className="discover-page">
-        <div className="section-heading"><div><span className="eyebrow">LITVM · LITEFORGE TESTNET</span><h1>Discover NFTs</h1><p>Explore live collectibles and listings built on Litecoin.</p></div><button className="button-quiet" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading?"spin":""}/> Refresh</button></div>
-        <div className="discover-toolbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search NFTs or collections"/></div><span className="live-label"><i/> LIVE ON-CHAIN</span></div>
-        {loading && !listings.length ? <div className="loading-state"><LoaderCircle className="spin" size={24}/>Reading LiteForge contracts…</div> :
-          visibleListings.length ? <div className="nft-grid">{visibleListings.map(item=><NFTCard item={item} listed key={item.id}/>)}</div> :
-          <div className="empty-state"><ShoppingBag size={32}/><h2>No active listings yet</h2><p>When an NFT owner lists an item on the LitVerse Marketplace contract, it will appear here with its real on-chain price.</p><button className="button-quiet" onClick={()=>setPage("Marketplace")}>Explore marketplace</button></div>}
+        <div className="section-heading"><div><span className="eyebrow">LITVM · LITEFORGE TESTNET</span><h1>Top Collections</h1><p>Live collection stats from LitBazaar contracts · Prices in zkLTC.</p></div><button className="button-quiet" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading?"spin":""}/> Refresh</button></div>
+        <div className="discover-toolbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search collections or NFTs"/></div><span className="live-label"><i/> LIVE ON-CHAIN</span></div>
+        {loading && !collections.length ? <div className="loading-state"><LoaderCircle className="spin" size={24}/>Reading LiteForge contracts…</div> :
+          <div className="collections-table-wrap"><table className="collections-table"><thead><tr><th>Collection</th><th>Floor price</th><th>Size</th><th>Listed</th></tr></thead><tbody>
+            {collectionRows.filter(c=>(c.name+" "+c.symbol).toLowerCase().includes(search.toLowerCase())).map((c,index)=><tr key={c.address}>
+              <td><button className="collection-table-name" onClick={()=>{setSelectedCollection(c.address);setPage("Collection");}}>{c.image?<img src={c.image} alt=""/>:<span className="collection-table-icon"><ShoppingBag size={17}/></span>}<span><b>{c.name}</b><small>{c.symbol||short(c.address)}</small></span></button></td>
+              <td className="table-price">{c.floorPrice===null?<span className="no-floor">No listings</span>:<><b>{fmt(c.floorPrice)}</b><small>zkLTC</small></>}</td>
+              <td><b>{Number(c.totalMinted||0).toLocaleString()}</b><small className="table-sub"> NFTs</small></td>
+              <td><b>{c.listedCount}</b><small className="table-sub"> / {Number(c.totalMinted||0)}</small></td>
+            </tr>)}
+            {!collectionRows.length&&<tr><td colSpan="4" className="table-empty">No collections found on the configured contracts yet.</td></tr>}
+          </tbody></table></div>}
+        <div className="recent-listings-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h2>Recently Listed NFTs</h2><p>Only active listings, with prices read directly from the Marketplace contract.</p></div><button className="button-quiet" onClick={()=>setPage("Marketplace")}>View marketplace <ArrowUpRight size={14}/></button></div>
+        {visibleListings.length ? <div className="nft-grid">{visibleListings.slice(0,8).map(item=><NFTCard item={item} listed key={item.id}/>)}</div> :
+          <div className="empty-state compact-empty"><ShoppingBag size={28}/><h2>No active listings yet</h2><p>When an NFT is listed on LitBazaar, it will appear here with its live on-chain price.</p></div>}
       </section>}
 
       {page==="Marketplace" && <section>
-        <div className="section-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h1>Marketplace</h1><p>Only active listings read from the deployed Marketplace contract.</p></div><button className="button-primary" onClick={()=>openList()}><Plus size={16}/> List an NFT</button></div>
+        <div className="section-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h1>Marketplace</h1><p>Only active listings read from the deployed Marketplace contract. List NFTs from My NFTs.</p></div></div>
         <div className="filter-row"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search listings"/></div>
           <select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
           <select value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select>
@@ -577,11 +637,11 @@ function App() {
 
       {page==="Collection" && <section>
         <div className="section-heading"><div><span className="eyebrow">COLLECTION DETAILS</span><h1>{selectedCollectionData?.name || "Collection"}</h1><p>{selectedCollectionData?.symbol || ""} · {selectedCollectionNfts.length} minted NFTs · {selectedCollectionData?.maxSupply || "—"} supply</p></div><button className="button-quiet" onClick={()=>setPage("Collections")}><ArrowLeft size={15}/> Back to collections</button></div>
-        <div className="collection-detail-meta"><span>Contract: {short(selectedCollectionData?.address || selectedCollection)}</span><a href={EXPLORER+"/address/"+(selectedCollectionData?.address || selectedCollection)} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></div>
+        <div className="collection-detail-meta"><span>Contract: {short(selectedCollectionData?.address || selectedCollection)}</span><div className="collection-detail-actions">{account && selectedCollectionData?.owner?.toLowerCase()===account.toLowerCase() && <button className="button-primary" onClick={()=>{setMintQuantity("1");setModal("mint");}}>Mint more</button>}<a href={EXPLORER+"/address/"+(selectedCollectionData?.address || selectedCollection)} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></div></div>
         {selectedCollectionNfts.length ? <div className="nft-grid">{selectedCollectionNfts.map(nft=>{const listing=listings.find(l=>l.collection.toLowerCase()===nft.collection.toLowerCase() && l.tokenId===nft.id);const item=listing?{...nft,...listing,tokenId:nft.id}:nft;return <NFTCard item={item} listed={!!listing} key={nft.collection+":"+nft.id}/>;})}</div> : <div className="empty-state"><ImagePlus size={32}/><h2>No minted NFTs found</h2><p>This collection has no readable minted token records yet.</p></div>}
       </section>}
 
-      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Events fetched from LiteForge Explorer and decoded using the deployed contract ABIs.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
+      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Events fetched directly from LiteForge RPC and decoded using the deployed contract ABIs.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
         <div className="activity-list">{events.map((e,i)=><div className="activity-item" key={e.tx+":"+i}><span className="activity-icon"><Activity size={17}/></span><div><b>{e.label}</b><small>{e.detail?e.detail+" · ":""}Block {e.block}</small></div><a href={EXPLORER+"/tx/"+e.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div>
         {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>The Explorer did not return matching contract events. Listings and ownership are still read directly from contract state.</p></div>}
       </section>}
@@ -607,6 +667,7 @@ function App() {
       <footer className="site-footer"><span>LitBazaar <i>·</i> Built on LitVM</span><a href={EXPLORER} target="_blank" rel="noreferrer">LiteForge Explorer <ExternalLink size={13}/></a><span>Testnet · Chain 4441 · zkLTC</span></footer>
     </main>
 
+    {modal==="mint" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">COLLECTION MINT</span><h2>Mint more NFTs</h2><p>Total supply is the collection cap. Only the collection owner can mint, and the contract enforces remaining supply, wallet limit, sale window and exact mint price.</p><label>Quantity<input type="number" min="1" step="1" value={mintQuantity} onChange={e=>setMintQuantity(e.target.value)} placeholder="1"/></label><button className="button-primary full" disabled={!account||!!busy||!mintQuantity||!/^\d+$/.test(mintQuantity)||BigInt(mintQuantity||"0")<1n} onClick={mintMore}>{busy==="mint-more"?"Minting…":"Mint NFTs"}</button></section></div>}
     {modal==="list" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">SELL YOUR NFT</span><h2>List on Marketplace</h2><p>Choose an NFT you own and set its price. Listing uses one safeTransferFrom transaction with encoded price data—no separate approval transaction.</p><label>Your NFT<select value={listToken} onChange={e=>setListToken(e.target.value)}><option value="">Select NFT</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection.toLowerCase()+":"+n.id}>{n.name} · #{n.id}</option>)}</select></label><label>Price (zkLTC)<input type="number" min="0" step="0.000001" value={listPrice} onChange={e=>setListPrice(e.target.value)} placeholder="0.05"/></label><button className="button-primary full" disabled={!account||!!busy||!listToken||!listPrice} onClick={list}>{busy==="list"?"Confirm in wallet…":"List NFT"}</button></section></div>}
     {modal==="auction" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">START AN AUCTION</span><h2>Create auction</h2><p>The NFT transfers directly to the Auction contract in one wallet transaction.</p><label>Your NFT<select value={auctionToken} onChange={e=>setAuctionToken(e.target.value)}><option value="">Select NFT</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection.toLowerCase()+":"+n.id}>{n.name} · #{n.id}</option>)}</select></label><label>Reserve price (zkLTC)<input type="number" min="0" step="0.000001" value={reserve} onChange={e=>setReserve(e.target.value)} placeholder="0.05"/></label><label>Duration<select value={duration} onChange={e=>setDuration(e.target.value)}><option value="3600">1 hour</option><option value="86400">1 day</option><option value="604800">7 days</option><option value="2592000">30 days</option></select></label><button className="button-primary full" disabled={!account||!!busy||!auctionToken||!reserve} onClick={createAuction}>Create auction</button></section></div>}
     {chosen && <div className="modal-backdrop" onClick={()=>setChosen(null)}><section className="detail-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setChosen(null)}><X/></button>{chosen.image?<img src={chosen.image} alt={chosen.name}/>:<div className="preview-placeholder"><ImagePlus size={32}/></div>}<span className="eyebrow">NFT DETAILS</span><h2>{chosen.name}</h2><p>{chosen.description||"No description available."}</p><dl><dt>Token ID</dt><dd>#{chosen.tokenId||chosen.id}</dd><dt>Collection</dt><dd>{chosen.collectionName||collections.find(c=>c.address.toLowerCase()===chosen.collection?.toLowerCase())?.name||"LitBazaar"}</dd><dt>Owner</dt><dd>{short(chosen.owner||chosen.seller)}</dd><dt>Contract</dt><dd>{short(chosen.collection)}</dd></dl><a href={EXPLORER+"/address/"+chosen.collection} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></section></div>}
