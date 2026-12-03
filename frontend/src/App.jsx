@@ -5,7 +5,7 @@ import {
 import {
   Activity, ArrowDownUp, ArrowLeft, ArrowUpRight, Check, ChevronDown, Clock3,
   Copy, ExternalLink, Filter, Gavel, Grid2X2, ImagePlus, LoaderCircle, Menu,
-  Plus, RefreshCw, Search, ShoppingBag, Sparkles, Wallet, X
+  Plus, RefreshCw, Search, ShoppingBag, Sparkles, UserRound, Wallet, X
 } from "lucide-react";
 import { supabase } from "./lib/supabase.js";
 import "./style.css";
@@ -193,7 +193,58 @@ function App() {
   const [art,setArt] = useState(null);
   const [artPreview,setArtPreview] = useState("");
   const [mobileNav,setMobileNav] = useState(false);
+  const [profileTab,setProfileTab] = useState("My NFTs");
+  const [profileName,setProfileName] = useState("");
+  const [profilePhoto,setProfilePhoto] = useState("");
+  const [profilePhotoFile,setProfilePhotoFile] = useState(null);
+  const [profileSaving,setProfileSaving] = useState(false);
   
+  useEffect(()=>{
+    let alive=true;
+    if(!account){setProfileName("");setProfilePhoto("");setProfilePhotoFile(null);return;}
+    supabase.auth.getSession().then(({data})=>{
+      if(!alive)return;
+      const user=data?.session?.user;
+      const walletAddress=user?.user_metadata?.wallet_address;
+      if(user && walletAddress && walletAddress.toLowerCase()===account.toLowerCase()){
+        setProfileName(user.user_metadata?.display_name || "");
+        setProfilePhoto(user.user_metadata?.avatar_url || "");
+      }
+    }).catch(()=>{});
+    return ()=>{alive=false;};
+  },[account]);
+
+  const saveProfile = async()=>{
+    if(!account) {setError("Connect your wallet before editing your profile.");return;}
+    if(!profileName.trim()){setError("Enter a profile name.");return;}
+    if(profileName.trim().length>32){setError("Profile name must be 32 characters or less.");return;}
+    try{
+      setProfileSaving(true);setError("");setToast("Sign the wallet message to save your profile.");
+      const {data,error:authError}=await supabase.auth.signInWithWeb3({
+        chain:"ethereum",
+        statement:"I authorize LitBazaar to save my public profile name and profile photo."
+      });
+      if(authError)throw authError;
+      const userId=data.user?.id || data.session?.user?.id;
+      if(!userId)throw new Error("Wallet authentication did not return a user session.");
+      let avatarUrl=profilePhoto;
+      if(profilePhotoFile){
+        if(!/^image\/(jpeg|png|webp|gif|avif)$/.test(profilePhotoFile.type))throw new Error("Use a JPG, PNG, WEBP, GIF or AVIF image.");
+        if(profilePhotoFile.size>5*1024*1024)throw new Error("Profile photo must be 5 MB or smaller.");
+        const path=userId+"/profiles/"+crypto.randomUUID()+"-"+profilePhotoFile.name.replace(/[^a-zA-Z0-9._-]/g,"-");
+        const {error:uploadError}=await supabase.storage.from("nft-media").upload(path,profilePhotoFile,{cacheControl:"31536000",upsert:false,contentType:profilePhotoFile.type});
+        if(uploadError)throw uploadError;
+        avatarUrl=supabase.storage.from("nft-media").getPublicUrl(path).data.publicUrl;
+      }
+      const {error:updateError}=await supabase.auth.updateUser({data:{
+        display_name:profileName.trim(),avatar_url:avatarUrl,wallet_address:account.toLowerCase()
+      }});
+      if(updateError)throw updateError;
+      setProfilePhoto(avatarUrl);setProfilePhotoFile(null);setToast("Profile saved successfully.");
+    }catch(e){setError(e.shortMessage||e.message||"Could not save profile.");}
+    finally{setProfileSaving(false);}
+  };
+
   const lock = useRef(false);
   const refreshAgain = useRef(false);
   // Synchronous guard: React state updates are async, so a rapid double-click
@@ -581,7 +632,7 @@ function App() {
     setReserve("");setDuration("86400");setModal("auction");
   };
   const copy = async(text)=>{try{await navigator.clipboard.writeText(text);setToast("Copied to clipboard.");}catch{setError("Clipboard access was not available.");}};
-  const nav = ["Discover","Marketplace","Auctions","Collections","Activity","My NFTs","Create"];
+  const nav = ["Discover","Marketplace","Auctions","Collections","Activity","Create"];
   const activeAuctions = auctions.filter(a=>a.end>Date.now()/1000);
   const expiredAuctions = auctions.filter(a=>a.end<=Date.now()/1000);
   const [withdrawable,setWithdrawable] = useState(0n);
@@ -634,6 +685,9 @@ function App() {
       <div className="topbar-actions">
         <a className="network-pill" href={EXPLORER} target="_blank" rel="noreferrer"><span/> LiteForge <b>4441</b></a>
         <button className="wallet-button" onClick={connect}><Wallet size={16}/>{account?short(account):"Connect wallet"}</button>
+        {account && <button className={"profile-trigger "+(page==="Profile"?"profile-trigger-active":"")} onClick={()=>{setPage("Profile");setMobileNav(false);}} aria-label="Open profile" title="Profile">
+          {profilePhoto?<img src={profilePhoto} alt="Profile"/>:<UserRound size={19}/>}
+        </button>}
         <button className="mobile-menu" onClick={()=>setMobileNav(v=>!v)} aria-label="Toggle navigation">{mobileNav?<X/>:<Menu/>}</button>
       </div>
     </header>
@@ -701,9 +755,27 @@ function App() {
         {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>No matching events were returned by the Explorer or recent RPC scan. Listings and ownership are still read directly from contract state.</p></div>}
       </section>}
 
-      {page==="My NFTs" && <section><div className="section-heading"><div><span className="eyebrow">YOUR WALLET</span><h1>My NFTs</h1><p>Ownership is verified directly with ERC-721 ownerOf.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
-        {!account?<div className="empty-state"><Wallet size={32}/><h2>Connect your wallet</h2><p>Connect MetaMask to view NFTs owned by your address.</p><button className="button-primary" onClick={connect}>Connect wallet</button></div>:
-          owned.length?<div className="nft-grid">{owned.map(item=><NFTCard item={item} key={item.collection+":"+item.id}/>)}</div>:<div className="empty-state"><ImagePlus size={32}/><h2>No NFTs in this wallet</h2><p>Mint a collection or buy an NFT to see it here.</p></div>}
+      {page==="Profile" && <section className="profile-page">
+        {!account?<div className="empty-state"><Wallet size={32}/><h2>Connect your wallet</h2><p>Connect MetaMask to open your LitBazaar profile.</p><button className="button-primary" onClick={connect}>Connect wallet</button></div>:<>
+          <div className="section-heading"><div><span className="eyebrow">YOUR LITBAZAAR ACCOUNT</span><h1>Profile</h1><p>Manage your public profile, NFTs and collections.</p></div></div>
+          <div className="profile-panel">
+            <div className="profile-avatar-wrap">
+              {profilePhoto?<img className="profile-avatar" src={profilePhoto} alt="Profile photo"/>:<div className="profile-avatar profile-avatar-empty"><UserRound size={34}/></div>}
+              <label className="profile-photo-pick"><ImagePlus size={14}/> Change photo<input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" onChange={e=>{const file=e.target.files?.[0];if(file){setProfilePhotoFile(file);setProfilePhoto(URL.createObjectURL(file));}}}/></label>
+            </div>
+            <div className="profile-fields">
+              <label>Profile name<input value={profileName} onChange={e=>setProfileName(e.target.value)} maxLength={32} placeholder="Enter your display name"/></label>
+              <label>Wallet address<input value={account} readOnly/></label>
+              <button className="button-primary" onClick={saveProfile} disabled={profileSaving}>{profileSaving?<LoaderCircle size={15} className="spin"/>:<Check size={15}/>} {profileSaving?"Saving profile…":"Save profile"}</button>
+            </div>
+          </div>
+          <div className="profile-tabs">
+            {["My NFTs","My Collections"].map(tab=><button key={tab} className={profileTab===tab?"profile-tab-active":""} onClick={()=>setProfileTab(tab)}>{tab} <span>{tab==="My NFTs"?owned.length:collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).length}</span></button>)}
+            <button className="button-quiet profile-refresh" onClick={refresh}><RefreshCw size={14}/> Refresh</button>
+          </div>
+          {profileTab==="My NFTs" ? (owned.length?<div className="nft-grid">{owned.map(item=><NFTCard item={item} key={item.collection+":"+item.id}/>)}</div>:<div className="empty-state"><ImagePlus size={32}/><h2>No NFTs in this wallet</h2><p>NFTs you own will appear here automatically from the LiteForge contracts.</p></div>) :
+            (collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).length?<div className="collection-grid">{collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).map(item=><button className="collection-card" key={item.address} onClick={()=>{setSelectedCollection(item.address);setPage("Collections");}}><div className="collection-card-art">{item.image?<img src={item.image} alt={item.name}/>:<div className="collection-placeholder"><Sparkles size={30}/></div>}<span>{item.symbol}</span></div><div className="collection-card-body"><h3>{item.name}</h3><p>{item.totalMinted||0} minted · {item.maxSupply||"—"} supply</p><small>{short(item.address)}</small></div></button>)}</div>:<div className="empty-state"><Grid2X2 size={32}/><h2>No collections created yet</h2><p>Collections created by this wallet will appear here.</p></div>)}
+        </>}
       </section>}
 
       {page==="Create" && <section className="create-page"><div className="section-heading"><div><span className="eyebrow">CREATE ON LITFORGE</span><h1>Create an NFT</h1><p>Create a collection, mint the first NFT and attach metadata using the deployed contracts.</p></div></div>
