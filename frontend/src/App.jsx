@@ -348,11 +348,14 @@ function App() {
     else rows.sort((a,b)=>Number(b.id)-Number(a.id));
     return rows;
   },[listings,collectionFilter,search,sort,hiddenCollections]);
+  // Home's Top Collections must only include collections with at least one
+  // currently active Marketplace listing. Unlisted collections stay in the
+  // Collections directory and Profile, but are not promoted on Home.
   const collectionRows = useMemo(()=>collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=>{
     const rows=listings.filter(l=>l.collection.toLowerCase()===c.address.toLowerCase());
     const floor=rows.reduce((min,l)=>min===null||l.price<min?l.price:min,null);
     return {...c,listedCount:rows.length,floorPrice:floor};
-  }).sort((a,b)=>b.listedCount-a.listedCount || b.totalMinted-a.totalMinted),[collections,listings,hiddenCollections]);
+  }).filter(c=>c.listedCount>0).sort((a,b)=>b.listedCount-a.listedCount || b.totalMinted-a.totalMinted),[collections,listings,hiddenCollections]);
   const currentCollection = useMemo(()=>collections.find(c=>c.address.toLowerCase()===collectionFilter.toLowerCase()),[collections,collectionFilter]);
   const selectedCollectionData = useMemo(()=>collections.find(c=>c.address.toLowerCase()===selectedCollection.toLowerCase()),[collections,selectedCollection]);
   const selectedCollectionNfts = useMemo(()=>nfts.filter(n=>n.collection.toLowerCase()===selectedCollection.toLowerCase()),[nfts,selectedCollection]);
