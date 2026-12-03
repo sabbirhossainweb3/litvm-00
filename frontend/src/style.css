@@ -263,3 +263,226 @@ body{background:radial-gradient(ellipse at 50% -24%,#24213f 0%,#0b0d16 48%,#090b
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+
+/* LITBAZAAR — complete storefront redesign */
+:root{
+  --bg:#080910;--panel:#10121d;--panel2:#171a29;--line:#292c40;
+  --muted:#9297ad;--lime:#9b8cff;--lime2:#7968ef;--purple:#c0b7ff;
+  font-family:'DM Sans',sans-serif;
+}
+html,body,#root{min-height:100%;background:#080910}
+body{
+  background:
+    radial-gradient(ellipse 75% 42% at 50% -12%,rgba(101,83,214,.19),transparent 72%),
+    radial-gradient(ellipse 38% 30% at 100% 32%,rgba(54,43,112,.12),transparent 70%),
+    #080910;
+  color:#f6f5ff;
+}
+.app-shell{min-height:100vh}
+.topbar{
+  height:78px;padding:0 clamp(18px,4.8vw,72px);gap:clamp(16px,2.8vw,42px);
+  background:rgba(8,9,16,.88);border-bottom:1px solid rgba(164,151,255,.13);
+  box-shadow:0 12px 42px rgba(0,0,0,.24);backdrop-filter:blur(24px);
+}
+.brand{font-size:22px;gap:11px}
+.brand img{width:38px;height:38px;filter:drop-shadow(0 4px 14px #9587ff38)}
+.brand i{color:#c2b9ff;border-color:#655a9e;background:#1b1830;font-size:8px}
+.nav-links{gap:4px}
+.nav-links button{font-size:12px;font-weight:600;padding:11px 14px;border-radius:9px;color:#9fa2b8;transition:all .2s}
+.nav-links button:hover{background:#191a2b;color:#fff}
+.nav-links .nav-active{background:linear-gradient(135deg,#27213f,#1b1a2b);color:#fff;box-shadow:inset 0 -2px #a99cff}
+.topbar-actions{gap:10px}
+.network-pill{border-color:#34334d;background:#111321;padding:9px 13px}
+.network-pill span,.live-label i{background:#51d6a4;box-shadow:0 0 12px #51d6a477}
+.network-pill b{color:#bcb2ff}
+.wallet-button,.button-primary{
+  background:linear-gradient(135deg,#b1a5ff 0%,#8272f2 100%);color:#0d0b19;
+  border:1px solid #c3baff55;border-radius:10px;font-weight:800;
+  box-shadow:0 8px 22px #7868ed2b;transition:transform .2s,box-shadow .2s,filter .2s
+}
+.wallet-button:hover,.button-primary:hover{background:linear-gradient(135deg,#c4bbff,#9486ff);color:#0d0b19;box-shadow:0 12px 28px #7868ed45;transform:translateY(-2px)}
+.button-primary:disabled,.wallet-button:disabled{filter:saturate(.45);opacity:.55;transform:none;box-shadow:none}
+.button-quiet{background:#171928;border-color:#34364e;color:#e9e7fb;border-radius:10px;transition:.2s}
+.button-quiet:hover{background:#22223a;border-color:#8275d5;color:#fff}
+.main-content{max-width:1600px;padding:46px clamp(18px,4.8vw,72px) 28px}
+.eyebrow{color:#b7aaff;font-size:9px;letter-spacing:1.8px;font-weight:800}
+.market-welcome{position:relative;overflow:hidden;padding:26px 28px 28px;border:1px solid #3c365f;border-radius:20px;
+  background:linear-gradient(115deg,rgba(33,29,61,.96),rgba(17,19,33,.94) 58%,rgba(26,23,48,.88));
+  box-shadow:0 18px 55px #0004;margin-bottom:24px}
+.market-welcome:after{content:"";position:absolute;width:340px;height:340px;right:-95px;top:-205px;border-radius:50%;border:1px solid #b5aaff20;box-shadow:0 0 0 35px #b5aaff08,0 0 0 75px #b5aaff05;pointer-events:none}
+.market-welcome h1,.section-heading h1{font:700 clamp(31px,4vw,46px) 'Space Grotesk',sans-serif;letter-spacing:-1.8px;color:#faf9ff}
+.market-welcome p,.section-heading p{color:#a6a8c0;font-size:12px;line-height:1.7}
+.market-welcome .button-quiet{position:relative;z-index:1}
+.market-stats{gap:12px;margin:20px 0 36px}
+.market-stats>div,.discover-volume-strip>div{
+  background:linear-gradient(145deg,#171a2a,#10121d);border:1px solid #2d3047;border-radius:14px;
+  min-height:104px;padding:17px 19px;box-shadow:0 10px 28px #0003
+}
+.market-stats>div b,.discover-volume-strip>div b{font:700 25px 'Space Grotesk';letter-spacing:-.7px;color:#faf9ff}
+.market-stats>div b i,.discover-volume-strip>div b i{font:600 11px 'DM Sans';color:#b5aaff}
+.market-stats>div small,.discover-volume-strip>div small{color:#8f94ad;font-size:10px}
+.market-section-head,.recent-listings-heading{margin:32px 0 16px}
+.market-section-head h2,.recent-listings-heading h2{font:650 23px 'Space Grotesk';letter-spacing:-.7px;color:#f4f2ff}
+.market-section-head p,.recent-listings-heading p{color:#9297ad;font-size:11px}
+.live-label{color:#aeb4c9;font-size:9px}
+.search-box{height:48px;background:#111321;border:1px solid #30334a;border-radius:11px;color:#969bb3}
+.search-box:focus-within{border-color:#9587ff;box-shadow:0 0 0 3px #9587ff20}
+.search-box input{color:#f7f5ff}
+.collections-table-wrap,.activity-list{background:#10121d;border:1px solid #2b2e43;border-radius:14px;overflow:hidden;box-shadow:0 12px 34px #0002}
+.collections-table{min-width:580px}
+.collections-table th{padding:15px 18px;background:#151727;color:#858ba6;font-size:9px;letter-spacing:1.2px;border-bottom:1px solid #2b2e43}
+.collections-table td{height:68px;padding:12px 18px;border-bottom:1px solid #25283a;color:#e7e5f6;font-size:12px}
+.collections-table tbody tr:hover{background:#1a1b2e}
+.collection-table-name{color:#f6f4ff}
+.collection-table-name b{font-size:13px}
+.collection-table-name small,.table-sub,.table-price small{color:#9095ad}
+.collection-table-name img,.collection-table-icon{border-radius:12px;border:1px solid #ffffff12}
+.collection-table-icon{background:#24203e;color:#b6aaff}
+.table-price b{color:#c0b6ff;font:700 13px 'Space Grotesk'}
+.marketplace-toolbar{margin:22px 0 25px;gap:12px}
+.marketplace-toolbar>.search-box{height:50px;background:#111321}
+.marketplace-filters select,.filter-row select{height:50px;background:#111321;border:1px solid #30334a;color:#eeeafa;border-radius:10px;padding:0 14px}
+.marketplace-filters select:focus,.filter-row select:focus{outline:1px solid #9284f5}
+.marketplace-results-head{margin:0 0 17px}
+.nft-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.nft-card,.marketplace-page .nft-card,.magic-market-home .nft-card{
+  background:linear-gradient(160deg,#171a29,#10121d);border:1px solid #2d3045;border-radius:15px;
+  box-shadow:0 9px 26px #0003;overflow:hidden;transition:transform .22s,border-color .22s,box-shadow .22s
+}
+.nft-card:hover,.marketplace-page .nft-card:hover,.magic-market-home .nft-card:hover{
+  transform:translateY(-5px);border-color:#8779ed;box-shadow:0 18px 42px #0006
+}
+.artwork,.marketplace-page .artwork,.magic-market-home .artwork{aspect-ratio:1/1;background:#191b2b}
+.artwork img{transition:transform .45s}
+.nft-card:hover .artwork img{transform:scale(1.055)}
+.art-tag{background:#0c0d18df;border:1px solid #b4aaff35;color:#dcd6ff;border-radius:7px}
+.art-open{background:#0c0d18df;color:#d5ceff}
+.art-placeholder{background:radial-gradient(circle at 50% 28%,#343052,#171827 72%);color:#9d95ce}
+.nft-card-body{padding:15px}
+.nft-card-title h3{font-size:14px;color:#f7f5ff}
+.nft-card-title small{color:#a1a4bb}
+.token-number{background:#1c1d30;border-color:#393b55;color:#c0bbda;border-radius:7px}
+.price-line,.owner-line{border-top-color:#2b2e43}
+.price-line b{font:700 15px 'Space Grotesk';color:#f7f5ff}
+.price-line b i{color:#b6aaff;font:700 10px 'DM Sans'}
+.price-line>span{color:#9da1b7}
+.card-actions{gap:8px}
+.card-actions>*{min-width:0}
+.auction-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.auction-card,.collection-card{background:linear-gradient(160deg,#171a29,#10121d);border:1px solid #2d3045;border-radius:15px;box-shadow:0 10px 30px #0003}
+.auction-card:hover,.collection-card:hover{border-color:#8779ed;box-shadow:0 16px 36px #0005;transform:translateY(-3px)}
+.auction-art,.collection-cover{background:#1a1c2d}
+.auction-art>span,.collection-cover>span{background:#0d0e19df;border:1px solid #ffffff20;color:#e5e0ff}
+.auction-body h3,.collection-card-body h3{color:#f7f5ff}
+.auction-body>small,.auction-stats small,.collection-card-body p,.collection-card-body small{color:#969bb2}
+.auction-stats{border-top-color:#303249}
+.auction-stats b{color:#f4f2ff}
+.bid-row input{background:#0b0d17;border-color:#33364e;color:#fff;border-radius:9px}
+.collection-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.collection-card-body{padding:17px}
+.collection-card-body h3{font-size:16px}
+.collection-detail-meta,.collection-metrics>div{background:#111321;border:1px solid #2d3045;border-radius:12px}
+.collection-detail-meta{padding:15px 18px;color:#b8bdd0}
+.collection-metrics{gap:12px}
+.collection-metrics>div{padding:17px}
+.collection-metrics small{color:#9297ad}
+.collection-metrics b{color:#f3f0ff;font:700 17px 'Space Grotesk'}
+.collection-detail-actions a,.detail-card>a{color:#b8adff}
+.collection-activity{margin-top:34px}
+.activity-item{border-bottom-color:#292c40;padding:17px}
+.activity-icon{background:#26203f;color:#b6aaff}
+.activity-item b{color:#f4f2ff}
+.activity-item small{color:#969bb2}
+.activity-item>a{color:#b6aaff}
+.section-heading{margin-bottom:26px}
+.section-heading h1{margin-top:2px}
+.profile-panel,.create-form,.create-preview{background:linear-gradient(145deg,#171a29,#10121d);border:1px solid #2d3045;border-radius:16px;box-shadow:0 12px 32px #0003}
+.profile-panel{padding:22px;gap:28px}
+.profile-avatar{border:2px solid #5b518e;box-shadow:0 8px 24px #0005}
+.profile-photo-pick{background:#1b1b30;border-color:#403c60;color:#c7c0ff;border-radius:9px}
+.profile-fields label,.create-form label{color:#b7bad0}
+.profile-fields input,.create-form input,.create-form textarea,.modal-card input,.modal-card select{
+  background:#0c0e18;border:1px solid #34374f;border-radius:9px;color:#f6f4ff
+}
+.profile-fields input:focus,.create-form input:focus,.create-form textarea:focus,.modal-card input:focus,.modal-card select:focus{outline:1px solid #9587ff;border-color:#9587ff}
+.profile-tabs{border-bottom-color:#303249}
+.profile-tabs>button:not(.profile-refresh){color:#999eb5}
+.profile-tabs>button.profile-tab-active{color:#f5f2ff;border-bottom-color:#a99cff}
+.profile-tabs>button span{color:#b7aaff}
+.profile-collection-card .collection-card-art{background:#1b1c30}
+.collection-management-status>span{border-color:#3b3d55}
+.collection-management-status .collection-status-paused{background:#32231d;color:#ffd1a0;border-color:#6e5030}
+.collection-management-status .collection-status-live{background:#172b27;color:#9be9c7;border-color:#2b6956}
+.collection-management-status .collection-status-hidden{background:#28203d;color:#c9bcff;border-color:#5c4c91}
+.create-layout{gap:20px}
+.create-form{padding:23px;gap:16px}
+.upload-box{background:linear-gradient(135deg,#201d3b,#151628);border:1px dashed #766ac1;color:#c1b7ff!important;border-radius:12px;min-height:130px}
+.upload-box small{color:#aaa4ca}
+.create-preview{padding:18px;top:98px}
+.create-preview>img,.create-preview>.preview-placeholder{border-radius:12px}
+.create-preview b{color:#c0b6ff}
+.form-note,.profile-section-note{color:#9297ad}
+.notice{border-radius:11px}
+.notice-error{background:#351c2a;border-color:#75445f;color:#ffc6d8}
+.notice-info{background:#1a2435;border-color:#3d527b;color:#d1dcff}
+.empty-state,.loading-state{background:linear-gradient(145deg,#141627,#10121d);border:1px dashed #3a3b58;border-radius:16px;color:#a2a5bc}
+.empty-state h2{color:#f5f2ff}
+.empty-state p{color:#9da1b8}
+.modal-backdrop{background:#05050bdc;backdrop-filter:blur(12px)}
+.modal-card,.detail-card{background:linear-gradient(150deg,#1a1c2d,#10121e);border:1px solid #464365;border-radius:18px;box-shadow:0 28px 100px #000c}
+.modal-close{background:#24243a;border-color:#454360;color:#e9e5ff;border-radius:9px}
+.modal-card h2,.detail-card h2{color:#f8f6ff}
+.modal-card p,.detail-card p{color:#a2a5bc}
+.detail-card dl{color:#f1efff}
+.detail-card dt{color:#989bb3}
+.detail-note{color:#a4a7bd!important}
+.withdraw-panel{background:#172a29;border:1px solid #326b61;border-radius:13px}
+.withdraw-panel small{color:#a3d5c8}.withdraw-panel b{color:#c2f8e9}
+.site-footer{border-top-color:#292c40;color:#858aa2}
+.site-footer i{color:#b7aaff}
+.refresh-indicator{background:#1b2a2a;border:1px solid #3a6c63;color:#c3f4e6;box-shadow:0 8px 28px #0006}
+@media(max-width:1100px){
+ .nft-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .topbar{padding-inline:22px;gap:16px}
+ .nav-links button{padding:10px 9px;font-size:11px}
+}
+@media(max-width:800px){
+ .topbar{height:68px;padding-inline:16px}
+ .nav-links{top:68px;background:#0d0e19;border-bottom-color:#34334d;box-shadow:0 18px 32px #0008}
+ .main-content{padding:26px 16px 22px}
+ .market-welcome{padding:21px 19px;border-radius:16px}
+ .market-welcome h1{font-size:32px}
+ .nft-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .auction-grid,.collection-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .market-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .collection-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .create-layout{grid-template-columns:1fr}
+}
+@media(max-width:520px){
+ .main-content{padding:22px 13px}
+ .brand{font-size:19px}.brand img{width:34px;height:34px}
+ .wallet-button{padding:9px 11px;font-size:10px}
+ .market-welcome{padding:19px 16px}
+ .market-welcome h1{font-size:29px}
+ .market-stats{gap:8px}
+ .market-stats>div,.discover-volume-strip>div{min-height:88px;padding:12px}
+ .market-stats>div b,.discover-volume-strip>div b{font-size:20px}
+ .market-stats>div small,.discover-volume-strip>div small{font-size:9px}
+ .market-section-head h2,.recent-listings-heading h2{font-size:20px}
+ .nft-grid{gap:9px}
+ .nft-card-body{padding:11px}
+ .nft-card-title h3{font-size:12px;max-width:130px}
+ .price-line b{font-size:13px}
+ .card-actions{gap:6px;flex-wrap:wrap}
+ .card-actions>*{font-size:9px;padding:8px 7px;min-height:34px}
+ .auction-grid,.collection-grid{gap:10px}
+ .collection-cover{height:140px}
+ .collection-card-body{padding:12px}
+ .collection-card-body h3{font-size:13px}
+ .section-heading{flex-direction:column;align-items:flex-start}
+ .site-footer{gap:12px;align-items:flex-start;flex-direction:column}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}
+}
