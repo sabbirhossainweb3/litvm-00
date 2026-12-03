@@ -424,7 +424,9 @@ function App() {
       const market = new Contract(ADDR.market,MARKET_ABI,rpc);
       const auction = new Contract(ADDR.auction,AUCTION_ABI,rpc);
       const count = Number(await factory.collectionCount());
-      const cols = [{address:ADDR.nft,name:await new Contract(ADDR.nft,NFT_ABI,rpc).name(),symbol:await new Contract(ADDR.nft,NFT_ABI,rpc).symbol()}];
+      const primaryNft = new Contract(ADDR.nft,NFT_ABI,rpc);
+      const [primaryName,primarySymbol] = await Promise.all([primaryNft.name(),primaryNft.symbol()]);
+      const cols = [{address:ADDR.nft,name:primaryName,symbol:primarySymbol}];
       // Read factory collection records concurrently instead of one RPC round-trip per ID.
       const factoryRows = await Promise.all(Array.from({length:count},(_,i)=>i+1).map(async id=>{
         try { return {id,row:await factory.collections(id)}; }
@@ -437,6 +439,9 @@ function App() {
           cols.push({address,creator:c[1],name:c[2],symbol:c[3],createdAt:Number(c[4])});
         }
       }
+      // Paint collection cards as soon as the factory directory is known;
+      // do not wait for the full NFT metadata scan before showing the page.
+      setCollections(cols.map(c=>({...c})));
       const items = [];
       for (const c of cols) {
         try {
@@ -451,6 +456,7 @@ function App() {
           const baseMeta = await metadata(collectionUri);
           c.image = gateway(baseMeta?.image || baseMeta?.image_url || baseMeta?.animation_url || "");
           c.description = baseMeta?.description || "";
+          setCollections(cols.map(item=>({...item})));
           const ids = Array.from({length:Math.min(c.totalMinted,5000)},(_,i)=>i+1);
           for (let offset=0; offset<ids.length; offset+=24) {
             const batch = ids.slice(offset,offset+24);
@@ -468,6 +474,8 @@ function App() {
               } catch { return null; }
             }));
             items.push(...tokenRows.filter(Boolean));
+            // Reveal each token batch immediately so NFT cards can appear progressively.
+            setNfts([...items]);
           }
         } catch(e) { console.warn("NFT collection scan",c.address,e); }
       }
