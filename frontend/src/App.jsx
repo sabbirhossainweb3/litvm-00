@@ -30,7 +30,10 @@ const NFT_ABI = [
   "function setReveal(bool)", "function tokenURI(uint256) view returns(string)",
   "function collectionMetadataURI() view returns(string)", "function ownerOf(uint256) view returns(address)",
   "function safeTransferFrom(address,address,uint256,bytes)",
-  "event NFTMinted(address indexed to,uint256 indexed tokenId)"
+  "event NFTMinted(address indexed to,uint256 indexed tokenId)",
+  "event SaleConfigured(uint256 price,uint256 startTime,uint256 walletLimit)",
+  "event RevealUpdated(bool revealed)",
+  "event Transfer(address indexed from,address indexed to,uint256 indexed tokenId)"
 ];
 const MARKET_ABI = [
   "function nextListingId() view returns(uint256)",
@@ -39,7 +42,11 @@ const MARKET_ABI = [
   "function paused() view returns(bool)",
   "event NFTListed(uint256 indexed listingId,address indexed nftContract,uint256 indexed tokenId,address seller,uint256 price)",
   "event NFTSold(uint256 indexed listingId,address buyer,address seller,uint256 price)",
-  "event ListingCancelled(uint256 indexed listingId)"
+  "event ListingCancelled(uint256 indexed listingId)",
+  "event CollectionFactoryUpdated(address indexed factory)",
+  "event CollectionApprovalUpdated(address indexed collection,bool approved)",
+  "event PlatformFeeUpdated(uint256 newFee)",
+  "event FeeRecipientUpdated(address newRecipient)"
 ];
 const AUCTION_ABI = [
   "function nextAuctionId() view returns(uint256)",
@@ -52,13 +59,17 @@ const AUCTION_ABI = [
   "event BidPlaced(uint256 indexed auctionId,address indexed bidder,uint256 amount)",
   "event AuctionFinalized(uint256 indexed auctionId,address winner,uint256 winningBid)",
   "event NFTClaimed(uint256 indexed auctionId,address winner)",
-  "event AuctionCancelled(uint256 indexed auctionId)"
+  "event AuctionCancelled(uint256 indexed auctionId)",
+  "event CollectionFactoryUpdated(address indexed factory)",
+  "event CollectionApprovalUpdated(address indexed collection,bool approved)",
+  "event Withdrawal(address indexed account,uint256 amount)"
 ];
 const FACTORY_ABI = [
   "function collectionCount() view returns(uint256)",
   "function collections(uint256) view returns(address,address,string,string,uint256)",
   "function createCollectionWithSaleEnd((string name,string symbol,uint256 maxSupply,uint256 mintPrice,uint256 walletLimit,uint256 saleStartTime,uint256 saleEndTime,string metadataURI,string hiddenMetadataURI) config) returns(address)",
-  "event CollectionCreated(uint256 indexed collectionId,address indexed collectionAddress,address indexed creator,string name,string symbol)"
+  "event CollectionCreated(uint256 indexed collectionId,address indexed collectionAddress,address indexed creator,string name,string symbol)",
+  "event NFTImplementationUpdated(address newImplementation)"
 ];
 const rpc = new JsonRpcProvider(RPC, { chainId: 4441, name: "LiteForge" });
 const coder = AbiCoder.defaultAbiCoder();
@@ -88,12 +99,13 @@ async function metadata(uri) {
 }
 async function readLogs(address, iface, eventName) {
   const topic = iface.getEvent(eventName).topicHash;
-  // Explorer indexing is the reliable historical source on LiteForge. Use it
-  // first so older events are not lost when the RPC's recent-block window is empty.
+  const indexed = [];
+  let explorerError = null;
+  // Keep historical Explorer logs, but also query RPC because Explorer indexing
+  // can lag behind newly mined events such as BidPlaced.
   try {
     let cursor = null;
-    const indexed = [];
-    for (let page=0; page<100; page++) {
+    for (let page=0; page<250; page++) {
       const params = new URLSearchParams({topic});
       if (cursor) for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
       const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs?"+params.toString(), {
@@ -104,53 +116,46 @@ async function readLogs(address, iface, eventName) {
       for (const item of data.items || []) {
         try {
           const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
-          if (parsed) indexed.push({
-            parsed, tx:item.transaction_hash, block:Number(item.block_number),
-            logIndex:Number(item.index ?? item.log_index ?? 0)
-          });
-        } catch (error) {
-          console.warn("Could not decode Explorer",eventName,"log",error);
-        }
+          if (parsed) indexed.push({parsed,tx:item.transaction_hash,block:Number(item.block_number),logIndex:Number(item.index ?? item.log_index ?? 0)});
+        } catch (error) { console.warn("Could not decode Explorer",eventName,"log",error); }
       }
       cursor = data.next_page_params || null;
       if (!cursor || !(data.items || []).length) break;
     }
-    if (indexed.length) return indexed;
-  } catch (explorerError) {
-    console.warn("Explorer history unavailable for",eventName,"; trying RPC",explorerError);
+  } catch (error) {
+    explorerError=error;
+    console.warn("Explorer history unavailable for",eventName,error);
   }
-
-  // Fallback to RPC for recent events when Explorer has not indexed them yet.
-  const latest = await rpc.getBlockNumber();
-  const from = Math.max(0, latest - 100000);
   const scan = async (chunkSize) => {
-    const out = [];
-    for (let fromBlock = from; fromBlock <= latest; fromBlock += chunkSize) {
-      const toBlock = Math.min(latest, fromBlock + chunkSize - 1);
-      const logs = await rpc.getLogs({address,topics:[topic],fromBlock,toBlock});
-      for (const log of logs) {
-        try {
-          const parsed = iface.parseLog({topics:log.topics,data:log.data});
-          if (parsed) out.push({
-            parsed,tx:log.transactionHash,block:Number(log.blockNumber),
-            logIndex:Number(log.index ?? log.logIndex ?? 0)
-          });
-        } catch (error) {
-          console.warn("Could not decode RPC",eventName,"log",error);
-        }
+    const latest=await rpc.getBlockNumber();
+    const from=Math.max(0,latest-100000);
+    const out=[];
+    for(let fromBlock=from;fromBlock<=latest;fromBlock+=chunkSize){
+      const toBlock=Math.min(latest,fromBlock+chunkSize-1);
+      const logs=await rpc.getLogs({address,topics:[topic],fromBlock,toBlock});
+      for(const log of logs){
+        try{
+          const parsed=iface.parseLog({topics:log.topics,data:log.data});
+          if(parsed)out.push({parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)});
+        }catch(error){console.warn("Could not decode RPC",eventName,"log",error);}
       }
     }
     return out;
   };
-  try { return await scan(10000); }
-  catch (firstError) {
-    try { return await scan(2000); }
-    catch (secondError) {
-      throw new Error("Explorer and LiteForge RPC event reads failed ("+
-        (secondError.shortMessage || secondError.message)+"); initial RPC scan: "+
-        (firstError.shortMessage || firstError.message));
-    }
+  let rpcRows=[],rpcError=null;
+  try{rpcRows=await scan(10000);}
+  catch(firstError){
+    try{rpcRows=await scan(2000);}
+    catch(secondError){rpcError=secondError;console.warn("RPC history unavailable for",eventName,secondError);}
   }
+  const merged=new Map();
+  for(const row of [...indexed,...rpcRows]){
+    const key=String(row.tx||"").toLowerCase()+":"+row.logIndex;
+    if(row.tx&&!merged.has(key))merged.set(key,row);
+  }
+  if(merged.size)return [...merged.values()];
+  if(rpcError)throw new Error("Explorer and LiteForge RPC event reads failed ("+(rpcError.shortMessage||rpcError.message)+")"+(explorerError?"; Explorer: "+(explorerError.message||explorerError):""));
+  return [];
 }
 function App() {
   const [page,setPage] = useState("Discover");
@@ -354,16 +359,29 @@ function App() {
         const activity = [];
         const failures = [];
         const sources = [
-          ...cols.map(c=>[c.address,NFT_ABI,"NFTMinted","Minted NFT"]),
+          ...cols.flatMap(c=>[
+            [c.address,NFT_ABI,"NFTMinted","Minted NFT"],
+            [c.address,NFT_ABI,"Transfer","NFT transferred"],
+            [c.address,NFT_ABI,"SaleConfigured","Mint sale configured"],
+            [c.address,NFT_ABI,"RevealUpdated","Metadata reveal updated"]
+          ]),
           [ADDR.factory,FACTORY_ABI,"CollectionCreated","Created collection"],
+          [ADDR.factory,FACTORY_ABI,"NFTImplementationUpdated","NFT implementation updated"],
           [ADDR.market,MARKET_ABI,"NFTListed","Listed NFT"],
           [ADDR.market,MARKET_ABI,"NFTSold","NFT Sold"],
           [ADDR.market,MARKET_ABI,"ListingCancelled","Cancelled listing"],
+          [ADDR.market,MARKET_ABI,"CollectionFactoryUpdated","Marketplace factory updated"],
+          [ADDR.market,MARKET_ABI,"CollectionApprovalUpdated","Marketplace collection approval updated"],
+          [ADDR.market,MARKET_ABI,"PlatformFeeUpdated","Marketplace fee updated"],
+          [ADDR.market,MARKET_ABI,"FeeRecipientUpdated","Marketplace fee recipient updated"],
           [ADDR.auction,AUCTION_ABI,"AuctionCreated","Created auction"],
-          [ADDR.auction,AUCTION_ABI,"BidPlaced","Placed bid"],
+          [ADDR.auction,AUCTION_ABI,"BidPlaced","Bid placed"],
           [ADDR.auction,AUCTION_ABI,"AuctionFinalized","Finalized auction"],
           [ADDR.auction,AUCTION_ABI,"NFTClaimed","Claimed auction NFT"],
-          [ADDR.auction,AUCTION_ABI,"AuctionCancelled","Cancelled auction"]
+          [ADDR.auction,AUCTION_ABI,"AuctionCancelled","Cancelled auction"],
+          [ADDR.auction,AUCTION_ABI,"CollectionFactoryUpdated","Auction factory updated"],
+          [ADDR.auction,AUCTION_ABI,"CollectionApprovalUpdated","Auction collection approval updated"],
+          [ADDR.auction,AUCTION_ABI,"Withdrawal","Auction withdrawal"]
         ];
         const results = await Promise.all(sources.map(async ([address,abi,eventName,label]) => {
           try {
@@ -371,10 +389,19 @@ function App() {
             const rows = await readLogs(address,iface,eventName);
             return rows.map(row=>{
               const args=row.parsed.args || {};
-              const detail=eventName==="NFTSold"
-                ? "Buyer "+(args.buyer || "—")+" · Seller "+(args.seller || "—")+" · Price "+(args.price!=null?fmt(args.price)+" zkLTC":"—")
-                : (args.to?.toString?.() || args.buyer?.toString?.() || args.seller?.toString?.() || args.bidder?.toString?.() || args.winner?.toString?.() || "");
-              return {label,tx:row.tx,block:row.block,detail};
+              let detail="";
+              if(eventName==="NFTSold")detail="Buyer "+args.buyer+" · Seller "+args.seller+" · Price "+fmt(args.price)+" zkLTC";
+              else if(eventName==="BidPlaced")detail="Bidder "+args.bidder+" · Bid "+fmt(args.amount)+" zkLTC · Auction #"+args.auctionId;
+              else if(eventName==="AuctionCreated")detail="Seller "+args.seller+" · Reserve "+fmt(args.reservePrice)+" zkLTC · Auction #"+args.auctionId;
+              else if(eventName==="AuctionFinalized")detail="Winner "+args.winner+" · Winning bid "+fmt(args.winningBid)+" zkLTC";
+              else if(eventName==="NFTClaimed")detail="Winner "+args.winner+" · Auction #"+args.auctionId;
+              else if(eventName==="NFTListed")detail="Seller "+args.seller+" · Token #"+args.tokenId+" · Price "+fmt(args.price)+" zkLTC";
+              else if(eventName==="Transfer")detail="From "+args.from+" · To "+args.to+" · Token #"+args.tokenId;
+              else if(eventName==="NFTMinted")detail="To "+args.to+" · Token #"+args.tokenId;
+              else if(eventName==="CollectionCreated")detail=args.name+" ("+args.symbol+") · Creator "+args.creator;
+              else if(eventName==="Withdrawal")detail="Account "+args.account+" · "+fmt(args.amount)+" zkLTC";
+              else detail=Object.entries(args).filter(([key])=>!/^\\d+$/.test(key)).map(([key,value])=>key+": "+(typeof value==="bigint"?value.toString():String(value))).join(" · ");
+              return {label,tx:row.tx,block:row.block,logIndex:row.logIndex,detail};
             });
           } catch(e) {
             console.error("Activity event unavailable",eventName,e);
@@ -383,7 +410,7 @@ function App() {
           }
         }));
         for (const rows of results) activity.push(...rows);
-        activity.sort((a,b)=>b.block-a.block || b.logIndex-a.logIndex);
+        activity.sort((a,b)=>b.block-a.block || (b.logIndex||0)-(a.logIndex||0));
         setEvents(activity);
         if (failures.length) {
           setError("Some Activity events could not be loaded from LiteForge RPC: "+failures.join(" | "));
