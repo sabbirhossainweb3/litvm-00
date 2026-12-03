@@ -161,3 +161,105 @@
 .nft-card .price-line b{display:block;overflow-wrap:anywhere}
 @media(max-width:700px){.collection-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.collection-metrics>div{padding:13px}.collection-metrics b{font-size:14px}}
 @media(max-width:420px){.detail-actions{flex-direction:column}.detail-actions button{width:100%}}
+
+
+/* LitVerse premium visual system — presentation-only refresh; contract flows unchanged */
+:root{
+  --bg:#090b12;--panel:#111522;--panel2:#171c2a;--line:#282f40;--muted:#9aa4b8;
+  --lime:#8b7cff;--lime2:#7668ed;--purple:#a99cff;
+  color-scheme:dark;
+}
+html{background:#090b12}
+body{background:radial-gradient(ellipse at 50% -24%,#24213f 0%,#0b0d16 48%,#090b12 100%);color:#f5f6fb}
+.topbar{background:rgba(9,11,18,.88);border-bottom-color:#252a3a;box-shadow:0 8px 30px #0002}
+.brand i{color:#b8adff;border-color:#51478c;background:#17142a}
+.nav-links button{color:#a9b0c2}
+.nav-links button:hover,.nav-links .nav-active{background:#1a1d2d;color:#fff}
+.nav-links .nav-active{box-shadow:inset 0 -2px #9588ff}
+.network-pill span,.live-label i{background:#36d6a0;box-shadow:0 0 10px #36d6a055}
+.network-pill b{color:#b7adff}
+.wallet-button,.button-primary{background:linear-gradient(135deg,#a095ff,#7e70f0);color:#fff;box-shadow:0 5px 18px #8172f02b}
+.wallet-button:hover,.button-primary:hover{background:linear-gradient(135deg,#b1a8ff,#8a7df8)}
+.button-primary:disabled,.wallet-button:disabled{opacity:.48;box-shadow:none}
+.button-quiet{background:#171c2a;border-color:#30384c;color:#e6e8f2}
+.button-quiet:hover{border-color:#7770c7;background:#20243a}
+.eyebrow{color:#b4aaff}
+.main-content{max-width:1560px;padding-top:42px}
+.market-welcome h1,.section-heading h1{letter-spacing:-1.7px}
+.market-welcome p,.section-heading p{color:#a3acc0}
+.market-stats>div,.discover-volume-strip>div{background:linear-gradient(145deg,#171c2b,#111522);border-color:#2b3145;box-shadow:0 10px 30px #0002}
+.market-stats>div b,.discover-volume-strip>div b{color:#f5f4ff}
+.market-stats>div b i,.discover-volume-strip>div b i{color:#b4aaff}
+.market-section-head h2,.recent-listings-heading h2{letter-spacing:-.8px}
+.search-box{background:#111624;border-color:#30374a;color:#9ba5ba}
+.search-box:focus-within{border-color:#8578ef;box-shadow:0 0 0 3px #8b7cff1c}
+.search-box input{color:#f7f7ff}
+.marketplace-filters select,.filter-row select{background:#111624;border-color:#30374a;color:#e9ebf5}
+.nft-card,.marketplace-page .nft-card,.magic-market-home .nft-card{background:linear-gradient(160deg,#171c2a,#101420);border-color:#2b3245;box-shadow:0 8px 26px #0002}
+.nft-card:hover,.marketplace-page .nft-card:hover,.magic-market-home .nft-card:hover{border-color:#8175df;box-shadow:0 16px 38px #0005}
+.artwork,.marketplace-page .artwork,.magic-market-home .artwork{background:#171c2b}
+.art-tag{border-color:#ffffff24;background:#111425dc;color:#e5e0ff}
+.art-open{background:#111425dc}
+.token-number{border-color:#30384c;color:#b9c0d2}
+.price-line,.owner-line{border-top-color:#2b3142}
+.price-line b i{color:#b4aaff}
+.price-line>span{color:#a1abc0}
+.collection-card,.auction-card{background:#111624;border-color:#2b3245;box-shadow:0 8px 26px #0002}
+.collection-card:hover{border-color:#8175df;box-shadow:0 14px 34px #0004}
+.collection-cover,.auction-art{background:#191e2e}
+.collection-card-body p,.collection-card-body small,.auction-body>small{color:#a0a9bd}
+.collections-table-wrap{background:#111624;border-color:#2b3245}
+.collections-table th{color:#9da7bb;border-bottom-color:#2b3245}
+.collections-table td{border-bottom-color:#252c3d}
+.collections-table tbody tr:hover{background:#1a2030}
+.collection-table-name{color:#f3f3fb}
+.collection-table-icon{background:#20263a;color:#b4aaff}
+.table-price b{color:#b4aaff}
+.collection-metrics>div{background:#111624;border-color:#2b3245}
+.collection-metrics small{color:#9ca6bb}
+.collection-metrics b{color:#f3f3fb}
+.collection-detail-meta{background:#111624;border-color:#2b3245}
+.collection-detail-meta a,.collection-detail-actions a{color:#b4aaff}
+.activity-list{border-color:#2b3245;background:#111624}
+.activity-item{border-bottom-color:#2b3245}
+.activity-icon{background:#1a2c2a;color:#39d7a1}
+.activity-item small{color:#9da7bb}
+.activity-item>a{color:#b4aaff}
+.profile-panel,.profile-tabs,.profile-collection-card{border-color:#2b3245}
+.profile-panel{background:#111624}
+.profile-tabs{border-bottom-color:#2b3245}
+.profile-tabs>button.profile-tab-active{border-bottom-color:#9588ff}
+.profile-fields input{background:#0c101a;border-color:#30384c}
+.profile-photo-pick{border-color:#30384c}
+.profile-trigger{background:#171c2a;border-color:#30384c}
+.profile-trigger-active{border-color:#9588ff;box-shadow:0 0 0 2px #8b7cff35}
+.create-form,.create-preview{background:#111624;border-color:#2b3245}
+.create-form input,.create-form textarea,.modal-card input,.modal-card select{background:#0c111c;border-color:#30384c}
+.upload-box{background:#17162b;border-color:#7569c4;color:#b8adff!important}
+.upload-box small{color:#a6a0c9}
+.create-preview b{color:#b8adff}
+.notice-info{background:#152b27;border-color:#285b4c;color:#b9f3df}
+.notice-error{background:#351d29;border-color:#744053;color:#ffc2d0}
+.modal-card,.detail-card{background:#121827;border-color:#343c52;box-shadow:0 28px 90px #000b}
+.modal-close{background:#1b2232;border-color:#343c52}
+.detail-card>a{color:#b8adff}
+.withdraw-panel{background:#15251f;border-color:#315c49}
+.withdraw-panel small{color:#a6cdbb}
+.withdraw-panel b{color:#b9f3df}
+.site-footer{border-top-color:#282f40;color:#929db2}
+.site-footer i{color:#b4aaff}
+.refresh-indicator{background:#15251f;border-color:#315c49;color:#b9f3df}
+.empty-state,.loading-state{border-color:#343c52;color:#a2acc0;background:#101522}
+.empty-state h2{color:#f3f2ff}
+.empty-state p{color:#a2acc0}
+.auction-stats{border-top-color:#2b3245}
+.auction-stats small{color:#9da7bb}
+.bid-row input{background:#0c111c;border-color:#30384c;color:#f3f3fb}
+.collection-placeholder{background:linear-gradient(135deg,#24213f,#111624);color:#b4aaff}
+@media(max-width:800px){
+ .topbar{background:rgba(9,11,18,.96)}
+ .nav-links{background:#0f1320;border-bottom-color:#2b3245}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
