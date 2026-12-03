@@ -156,7 +156,7 @@ async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
       const promise = (async () => {
         const all = [];
         let cursor = null;
-        for (let page=0; page<250; page++) {
+        for (let page=0; page<1; page++) {
           const params = new URLSearchParams();
           if (cursor) for (const [name,value] of Object.entries(cursor)) params.set(name,String(value));
           const suffix = params.size ? "?"+params.toString() : "";
@@ -201,7 +201,13 @@ async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
   let rpcError = null;
   if (eventName === "BidPlaced") {
     try {
-      rpcRows = await readHistoricalBidLogs(iface,lookbackBlocks);
+      const latest = await rpc.getBlockNumber();
+      const fromBlock = Math.max(0, latest - 2000);
+      const logs = await rpc.getLogs({address:ADDR.auction,topics:[topic],fromBlock,toBlock:latest});
+      rpcRows = logs.map(log => {
+        const parsed = iface.parseLog({topics:log.topics,data:log.data});
+        return parsed ? {parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)} : null;
+      }).filter(Boolean);
     } catch (error) {
       rpcError = error;
       console.warn("Historical BidPlaced RPC scan unavailable",error);
@@ -541,7 +547,14 @@ function App() {
         await Promise.all(workers);
         for (const rows of results) activity.push(...(rows || []));
         activity.sort((a,b)=>b.block-a.block || (b.logIndex||0)-(a.logIndex||0));
-        setEvents(activity);
+        // Activity is a compact transaction feed: keep one representative event
+        // per transaction and show only the newest ten transactions.
+        const latestByTransaction = new Map();
+        for (const item of activity) {
+          const key = String(item.tx || "").toLowerCase();
+          if (key && !latestByTransaction.has(key)) latestByTransaction.set(key,item);
+        }
+        setEvents([...latestByTransaction.values()].slice(0,10));
         if (failures.length) {
           console.warn("Some Activity event groups could not be loaded:",failures);
           if (!activity.length) setError("Activity history is temporarily unavailable. Please refresh in a moment.");
@@ -830,9 +843,9 @@ function App() {
         {selectedCollectionNfts.length ? <div className="nft-grid">{selectedCollectionNfts.map(nft=>{const listing=listings.find(l=>l.collection.toLowerCase()===nft.collection.toLowerCase() && l.tokenId===nft.id);const item=listing?{...nft,...listing,tokenId:nft.id}:nft;return <NFTCard item={item} listed={!!listing} key={nft.collection+":"+nft.id}/>;})}</div> : <div className="empty-state"><ImagePlus size={32}/><h2>No minted NFTs found</h2><p>This collection has no readable minted token records yet.</p></div>}
       </section>}
 
-      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Events indexed by LiteForge Explorer, with direct RPC fallback, decoded using the deployed contract ABIs.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
+      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Latest 10 transactions across your deployed NFT, marketplace, auction and collection contracts. New transactions replace the oldest entry.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
         <div className="activity-list">{events.map((e,i)=><div className="activity-item" key={e.tx+":"+i}><span className="activity-icon"><Activity size={17}/></span><div><b>{e.label}</b><small>{e.detail?e.detail+" · ":""}Block {e.block}</small></div><a href={EXPLORER+"/tx/"+e.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div>
-        {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>No matching events were returned by the Explorer or recent RPC scan. Listings and ownership are still read directly from contract state.</p></div>}
+        {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>No recent contract transactions were found. New activity will appear here automatically.</p></div>}
       </section>}
 
       {page==="Profile" && <section className="profile-page">
