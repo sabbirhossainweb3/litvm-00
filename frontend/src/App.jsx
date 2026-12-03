@@ -199,18 +199,20 @@ async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
   // only new blocks. Other events use RPC only when Explorer is unavailable.
   let rpcRows = [];
   let rpcError = null;
-  if (eventName === "BidPlaced") {
+  if (eventName === "BidPlaced" || eventName === "NFTMinted" || eventName === "Transfer") {
     try {
+      // These user-facing actions must not depend on Explorer indexing:
+      // query the exact emitting contract directly for recent logs.
       const latest = await rpc.getBlockNumber();
       const fromBlock = Math.max(0, latest - 2000);
-      const logs = await rpc.getLogs({address:ADDR.auction,topics:[topic],fromBlock,toBlock:latest});
+      const logs = await rpc.getLogs({address,topics:[topic],fromBlock,toBlock:latest});
       rpcRows = logs.map(log => {
         const parsed = iface.parseLog({topics:log.topics,data:log.data});
         return parsed ? {parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)} : null;
       }).filter(Boolean);
     } catch (error) {
       rpcError = error;
-      console.warn("Historical BidPlaced RPC scan unavailable",error);
+      console.warn("Recent "+eventName+" RPC scan unavailable for",address,error);
     }
   } else if (explorerError) {
     try {
@@ -523,8 +525,15 @@ function App() {
               const rows = await readLogs(address,iface,eventName,eventName === "BidPlaced" ? 250000 : 10000);
               results[current] = rows.map(row=>{
               const args=row.parsed.args || {};
+              let eventLabel=label;
               let detail="";
-              if(eventName==="NFTSold")detail="Buyer "+args.buyer+" · Seller "+args.seller+" · Price "+fmt(args.price)+" zkLTC";
+              if(eventName==="NFTMinted") {
+                eventLabel="NFT Minted";
+                detail="Recipient "+args.to+" · Token #"+args.tokenId;
+              } else if(eventName==="Transfer" && String(args.from||"").toLowerCase()==="0x0000000000000000000000000000000000000000") {
+                eventLabel="NFT Minted";
+                detail="Recipient "+args.to+" · Token #"+args.tokenId;
+              } else if(eventName==="NFTSold")detail="Buyer "+args.buyer+" · Seller "+args.seller+" · Price "+fmt(args.price)+" zkLTC";
               else if(eventName==="BidPlaced")detail="Bidder "+args.bidder+" · Bid "+fmt(args.amount)+" zkLTC · Auction #"+args.auctionId;
               else if(eventName==="AuctionCreated")detail="Seller "+args.seller+" · Reserve "+fmt(args.reservePrice)+" zkLTC · Auction #"+args.auctionId;
               else if(eventName==="AuctionFinalized")detail="Winner "+args.winner+" · Winning bid "+fmt(args.winningBid)+" zkLTC";
@@ -535,7 +544,7 @@ function App() {
               else if(eventName==="CollectionCreated")detail=args.name+" ("+args.symbol+") · Creator "+args.creator;
               else if(eventName==="Withdrawal")detail="Account "+args.account+" · "+fmt(args.amount)+" zkLTC";
               else detail=Object.entries(args).filter(([key])=>!/^\\d+$/.test(key)).map(([key,value])=>key+": "+(typeof value==="bigint"?value.toString():String(value))).join(" · ");
-              return {label,tx:row.tx,block:row.block,logIndex:row.logIndex,detail};
+              return {label:eventLabel,tx:row.tx,block:row.block,logIndex:row.logIndex,detail};
               });
             } catch(e) {
               console.error("Activity event unavailable",eventName,e);
