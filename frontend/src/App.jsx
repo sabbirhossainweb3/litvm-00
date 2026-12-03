@@ -25,7 +25,7 @@ const NFT_ABI = [
   "function mintPrice() view returns(uint256)", "function walletLimit() view returns(uint256)",
   "function saleStartTime() view returns(uint256)", "function saleEndTime() view returns(uint256)",
   "function totalMinted() view returns(uint256)", "function revealed() view returns(bool)",
-  "function paused() view returns(bool)", "function walletMinted(address) view returns(uint256)",
+  "function paused() view returns(bool)", "function pause()", "function unpause()", "function walletMinted(address) view returns(uint256)",
   "function publicMint(uint256) payable", "function setTokenURI(uint256,string)",
   "function setReveal(bool)", "function tokenURI(uint256) view returns(string)",
   "function collectionMetadataURI() view returns(string)", "function ownerOf(uint256) view returns(address)",
@@ -278,7 +278,12 @@ function App() {
   const [profilePhoto,setProfilePhoto] = useState("");
   const [profilePhotoFile,setProfilePhotoFile] = useState(null);
   const [profileSaving,setProfileSaving] = useState(false);
+  const [hiddenCollections,setHiddenCollections] = useState(()=>{try{return JSON.parse(localStorage.getItem("litbazaar:hidden-collections")||"{}");}catch{return {};}});
   
+  useEffect(()=>{
+    try{localStorage.setItem("litbazaar:hidden-collections",JSON.stringify(hiddenCollections));}catch{}
+  },[hiddenCollections]);
+
   useEffect(()=>{
     let alive=true;
     if(!account){setProfileName("");setProfilePhoto("");setProfilePhotoFile(null);return;}
@@ -418,9 +423,10 @@ function App() {
         try {
           const nft = new Contract(c.address,NFT_ABI,rpc);
           c.owner = await nft.owner().catch(()=>c.creator || "");
-          const [total,maxSupply,collectionUri] = await Promise.all([
-            nft.totalMinted(), nft.maxSupply().catch(()=>0n), nft.collectionMetadataURI().catch(()=>"")
+          const [total,maxSupply,collectionUri,isPaused] = await Promise.all([
+            nft.totalMinted(), nft.maxSupply().catch(()=>0n), nft.collectionMetadataURI().catch(()=>""), nft.paused().catch(()=>false)
           ]);
+          c.paused = Boolean(isPaused);
           c.totalMinted = Number(total);
           c.maxSupply = Number(maxSupply);
           const baseMeta = await metadata(collectionUri);
@@ -607,6 +613,12 @@ function App() {
       return false;
     } finally { setBusy(""); }
   };
+  const toggleCollectionPause = async(item)=>{
+    if(!account || item.owner?.toLowerCase()!==account.toLowerCase()) return;
+    try{const c=await contracts();await transact((item.paused?"resume-collection-":"pause-collection-")+short(item.address),()=>{const collection=c.nft(item.address);return item.paused?collection.unpause():collection.pause();});}
+    catch(e){setError(e.shortMessage||e.message||"Could not update collection pause state.");}
+  };
+  const toggleCollectionHidden = (address)=>{const key=address.toLowerCase();setHiddenCollections(current=>({...current,[key]:!current[key]}));};
   const buy = async(listing)=>{
     const c=await contracts();
     await transact("buy-"+listing.id,()=>c.market.buyNFT(BigInt(listing.id),{value:listing.price}));
@@ -842,7 +854,7 @@ function App() {
       </section>}
 
       {page==="Collections" && <section><div className="section-heading"><div><span className="eyebrow">FACTORY REGISTERED</span><h1>Collections</h1><p>Collections discovered from the deployed Collection Factory and primary NFT contract.</p></div></div>
-        <div className="collection-grid">{collections.map(c=><CollectionCard item={c} key={c.address}/>)}</div>
+        <div className="collection-grid">{collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=><CollectionCard item={c} key={c.address}/>)}</div>
         {!collections.length&&<div className="empty-state"><Grid2X2 size={32}/><h2>No collections found</h2><p>Collection records are read from the Factory contract.</p></div>}
       </section>}
 
@@ -876,7 +888,7 @@ function App() {
             <button className="button-quiet profile-refresh" onClick={refresh}><RefreshCw size={14}/> Refresh</button>
           </div>
           {profileTab==="My NFTs" ? (owned.length?<><p className="profile-section-note">Your NFTs are shown below. Use Sell or Auction to manage an NFT you own.</p><div className="nft-grid">{owned.map(item=><NFTCard item={item} key={item.collection+":"+item.id}/>)}</div></>:<div className="empty-state"><ImagePlus size={32}/><h2>No NFTs in this wallet</h2><p>NFTs you own will appear here automatically from the LiteForge contracts.</p></div>) :
-            (collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).length?<div className="collection-grid">{collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).map(item=><article className="collection-card profile-collection-card" key={item.address}><div className="collection-card-art">{item.image?<img src={item.image} alt={item.name}/>:<div className="collection-placeholder"><Sparkles size={30}/></div>}<span>{item.symbol}</span></div><div className="collection-card-body"><h3>{item.name}</h3><p>{item.totalMinted||0} minted · {item.maxSupply||"—"} supply</p><small>{short(item.address)}</small><div className="profile-collection-actions"><button className="button-quiet" onClick={()=>{setSelectedCollection(item.address);setPage("Collection");}}>Manage collection</button><button className="button-primary" disabled={!!busy||item.owner?.toLowerCase()!==account.toLowerCase()} onClick={()=>{setSelectedCollection(item.address);setMintQuantity("1");setModal("mint");}}><Plus size={14}/> Mint NFT</button></div></div></article>)}</div>:<div className="empty-state"><Grid2X2 size={32}/><h2>No collections created yet</h2><p>Collections created by this wallet will appear here.</p></div>)}
+            (collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).length?<div className="collection-grid">{collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).map(item=>{const isOwner=item.owner?.toLowerCase()===account.toLowerCase();const isHidden=!!hiddenCollections[item.address.toLowerCase()];return <article className="collection-card profile-collection-card" key={item.address}><div className="collection-card-art">{item.image?<img src={item.image} alt={item.name}/>:<div className="collection-placeholder"><Sparkles size={30}/></div>}<span>{item.symbol}</span></div><div className="collection-card-body"><h3>{item.name}</h3><p>{item.totalMinted||0} minted · {item.maxSupply||"—"} supply</p><small>{short(item.address)}</small><div className="collection-management-status"><span className={item.paused?"collection-status-paused":"collection-status-live"}>{item.paused?"Minting & transfers paused":"Collection active"}</span>{isHidden&&<span className="collection-status-hidden">Hidden from directory</span>}</div><div className="profile-collection-actions"><button className="button-quiet" onClick={()=>{setSelectedCollection(item.address);setPage("Collection");}}>Manage</button><button className="button-quiet" disabled={!isOwner||!!busy} onClick={()=>toggleCollectionPause(item)}>{item.paused?"Resume":"Pause"}</button><button className="button-quiet" onClick={()=>toggleCollectionHidden(item.address)}>{isHidden?"Show":"Hide"}</button><button className="button-primary" disabled={!!busy||!isOwner||item.paused} onClick={()=>{setSelectedCollection(item.address);setMintQuantity("1");setModal("mint");}}><Plus size={14}/> Mint NFT</button></div></div></article>;})}</div>:<div className="empty-state"><Grid2X2 size={32}/><h2>No collections created yet</h2><p>Collections created by this wallet will appear here.</p></div>)
         </>}
       </section>}
 
