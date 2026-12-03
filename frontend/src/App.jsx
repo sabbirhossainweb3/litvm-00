@@ -279,6 +279,7 @@ function App() {
   const [profilePhotoFile,setProfilePhotoFile] = useState(null);
   const [profileSaving,setProfileSaving] = useState(false);
   const [hiddenCollections,setHiddenCollections] = useState(()=>{try{return JSON.parse(localStorage.getItem("litbazaar:hidden-collections")||"{}");}catch{return {};}});
+  const [recentSalesVolume,setRecentSalesVolume] = useState(0n);
   
   useEffect(()=>{
     try{localStorage.setItem("litbazaar:hidden-collections",JSON.stringify(hiddenCollections));}catch{}
@@ -340,18 +341,18 @@ function App() {
   const visibleListings = useMemo(()=>{
     let rows = listings.filter(l=>{
       const text = (l.name+" "+l.collectionName+" "+l.seller).toLowerCase();
-      return (collectionFilter==="all" || l.collection.toLowerCase()===collectionFilter.toLowerCase()) && text.includes(search.toLowerCase());
+      return !hiddenCollections[l.collection.toLowerCase()] && (collectionFilter==="all" || l.collection.toLowerCase()===collectionFilter.toLowerCase()) && text.includes(search.toLowerCase());
     });
     if(sort==="price-low") rows.sort((a,b)=>a.price<b.price?-1:1);
     else if(sort==="price-high") rows.sort((a,b)=>a.price>b.price?-1:1);
     else rows.sort((a,b)=>Number(b.id)-Number(a.id));
     return rows;
-  },[listings,collectionFilter,search,sort]);
-  const collectionRows = useMemo(()=>collections.map(c=>{
+  },[listings,collectionFilter,search,sort,hiddenCollections]);
+  const collectionRows = useMemo(()=>collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=>{
     const rows=listings.filter(l=>l.collection.toLowerCase()===c.address.toLowerCase());
     const floor=rows.reduce((min,l)=>min===null||l.price<min?l.price:min,null);
     return {...c,listedCount:rows.length,floorPrice:floor};
-  }).sort((a,b)=>b.listedCount-a.listedCount || b.totalMinted-a.totalMinted),[collections,listings]);
+  }).sort((a,b)=>b.listedCount-a.listedCount || b.totalMinted-a.totalMinted),[collections,listings,hiddenCollections]);
   const currentCollection = useMemo(()=>collections.find(c=>c.address.toLowerCase()===collectionFilter.toLowerCase()),[collections,collectionFilter]);
   const selectedCollectionData = useMemo(()=>collections.find(c=>c.address.toLowerCase()===selectedCollection.toLowerCase()),[collections,selectedCollection]);
   const selectedCollectionNfts = useMemo(()=>nfts.filter(n=>n.collection.toLowerCase()===selectedCollection.toLowerCase()),[nfts,selectedCollection]);
@@ -490,6 +491,8 @@ function App() {
       setNfts(items);
       setListings(liveListings);
       setAuctions(liveAuctions);
+      // Rolling sales volume from the latest 10,000 LiteForge blocks.
+      (async()=>{try{const iface=new Contract(ADDR.market,MARKET_ABI,rpc).interface;const topic=iface.getEvent("NFTSold").topicHash;const latest=await rpc.getBlockNumber();const from=Math.max(0,latest-10000);let volume=0n;for(let start=from;start<=latest;start+=1000){const end=Math.min(latest,start+999);const logs=await rpc.getLogs({address:ADDR.market,topics:[topic],fromBlock:start,toBlock:end});for(const log of logs){const parsed=iface.parseLog({topics:log.topics,data:log.data});if(parsed?.args?.price!=null)volume+=BigInt(parsed.args.price);}}setRecentSalesVolume(volume);}catch(e){console.warn("Recent marketplace volume unavailable",e);}})();
       // Activity history is non-critical for Discover/Marketplace. Load it in the
       // background so a slow Explorer logs API cannot keep the marketplace spinner running.
       const loadActivity = async () => {
@@ -812,6 +815,7 @@ function App() {
 
       {page==="Discover" && <section className="discover-page">
         <div className="section-heading"><div><span className="eyebrow">LITVM · LITEFORGE TESTNET</span><h1>Top Collections</h1><p>Live collection stats from LitBazaar contracts · Prices in zkLTC.</p></div><button className="button-quiet" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading?"spin":""}/> Refresh</button></div>
+        <div className="discover-volume-strip"><div><span className="eyebrow">RECENT SALES VOLUME</span><b>{fmt(recentSalesVolume)} <i>zkLTC</i></b><small>Rolling last 10,000 LiteForge blocks</small></div><div><span className="eyebrow">ACTIVE LISTINGS</span><b>{visibleListings.length.toLocaleString()}</b><small>Currently live on Marketplace</small></div></div>
         <div className="discover-toolbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search collections or NFTs"/></div><span className="live-label"><i/> LIVE ON-CHAIN</span></div>
         {loading && !collections.length ? <div className="loading-state"><LoaderCircle className="spin" size={24}/>Reading LiteForge contracts…</div> :
           <div className="collections-table-wrap"><table className="collections-table"><thead><tr><th>Collection</th><th>Floor price</th><th>Size</th><th>Listed</th></tr></thead><tbody>
@@ -831,7 +835,7 @@ function App() {
       {page==="Marketplace" && <section>
         <div className="section-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h1>Marketplace</h1><p>Only active listings read from the deployed Marketplace contract. List NFTs from My NFTs.</p></div></div>
         <div className="filter-row"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search listings"/></div>
-          <select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
+          <select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
           <select value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select>
         </div>
         {visibleListings.length?<div className="nft-grid">{visibleListings.map(item=><NFTCard item={item} listed key={item.id}/>)}</div>:<div className="empty-state"><ShoppingBag size={32}/><h2>No active listings found</h2><p>There are no matching live listings in the on-chain Marketplace contract.</p></div>}
@@ -840,7 +844,7 @@ function App() {
       {page==="Auctions" && <section>
         <div className="section-heading"><div><span className="eyebrow">ON-CHAIN BIDDING</span><h1>Auctions</h1><p>Live auctions and ended auctions awaiting finalization.</p></div><button className="button-primary" onClick={()=>openAuction()}><Plus size={16}/> Create auction</button></div>
         {account && withdrawable>0n && <div className="withdraw-panel"><div><small>AVAILABLE AUCTION PROCEEDS</small><b>{fmt(withdrawable)} zkLTC</b></div><button className="button-primary" disabled={!!busy} onClick={async()=>{const c=await contracts();await transact("withdraw",()=>c.auction.withdraw());}}>Withdraw</button></div>}
-        {auctions.length ? <div className="auction-grid">{auctions.map(a=>{
+        {auctions.filter(a=>!hiddenCollections[a.collection.toLowerCase()]).length ? <div className="auction-grid">{auctions.filter(a=>!hiddenCollections[a.collection.toLowerCase()]).map(a=>{
           const ended=a.end<=Date.now()/1000;
           const isSeller=account&&a.seller.toLowerCase()===account.toLowerCase();
           const isWinner=account&&a.bidder.toLowerCase()===account.toLowerCase();
@@ -855,7 +859,7 @@ function App() {
 
       {page==="Collections" && <section><div className="section-heading"><div><span className="eyebrow">FACTORY REGISTERED</span><h1>Collections</h1><p>Collections discovered from the deployed Collection Factory and primary NFT contract.</p></div></div>
         <div className="collection-grid">{collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=><CollectionCard item={c} key={c.address}/>)}</div>
-        {!collections.length&&<div className="empty-state"><Grid2X2 size={32}/><h2>No collections found</h2><p>Collection records are read from the Factory contract.</p></div>}
+        {!collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).length&&<div className="empty-state"><Grid2X2 size={32}/><h2>No collections found</h2><p>Collection records are read from the Factory contract.</p></div>}
       </section>}
 
       {page==="Collection" && <section>
