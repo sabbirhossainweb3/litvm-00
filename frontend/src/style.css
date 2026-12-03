@@ -11,3 +11,29 @@
 @media(max-width:520px){.collection-detail-meta{align-items:flex-start;flex-direction:column;overflow-wrap:anywhere}}
 
 .collection-detail-actions{display:flex;align-items:center;gap:14px}.collection-detail-actions a{display:inline-flex;align-items:center;gap:6px;color:var(--lime);font-size:11px}
+
+
+/* Magic Eden-inspired live collection ranking */
+.collections-table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:#10141c}
+.collections-table{width:100%;border-collapse:collapse;min-width:560px;text-align:left}
+.collections-table th{padding:15px 18px;color:#929aaa;font-size:10px;font-weight:600;letter-spacing:.7px;text-transform:uppercase;border-bottom:1px solid var(--line)}
+.collections-table td{padding:13px 18px;border-bottom:1px solid #202632;font-size:12px;white-space:nowrap}
+.collections-table tbody tr:last-child td{border-bottom:0}
+.collections-table tbody tr:hover{background:#171d27}
+.collection-table-name{display:flex;align-items:center;gap:12px;min-width:230px;text-align:left;background:none;border:0;color:#f5f6f7;padding:0}
+.collection-table-name img,.collection-table-icon{width:42px;height:42px;flex:0 0 42px;object-fit:cover;border-radius:10px;background:#202733}
+.collection-table-icon{display:grid;place-items:center;color:var(--lime)}
+.collection-table-name>span:last-child{display:flex;flex-direction:column;gap:4px;min-width:0}
+.collection-table-name b{font:600 13px 'Space Grotesk';overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.collection-table-name small,.table-price small{color:#8993a4;font-size:10px}
+.table-price{display:flex;align-items:baseline;gap:6px}
+.table-price b{font-size:12px;color:var(--lime)}
+.no-floor{color:#8f98a8;font-size:11px}
+.table-sub{color:#8993a4;font-size:10px}
+.table-empty{text-align:center;color:#929aaa;padding:28px!important}
+.recent-listings-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;margin:38px 0 18px}
+.recent-listings-heading h2{font:600 23px 'Space Grotesk';margin:0;letter-spacing:-.6px}
+.recent-listings-heading p{font-size:11px;color:var(--muted);margin:7px 0 0}
+.recent-listings-heading>.button-quiet{white-space:nowrap}
+.compact-empty{min-height:180px}
+@media(max-width:520px){.recent-listings-heading{align-items:flex-start;flex-direction:column}.collections-table th,.collections-table td{padding:12px}.collection-table-name{min-width:190px}.collection-table-name img,.collection-table-icon{width:36px;height:36px;flex-basis:36px}}
