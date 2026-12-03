@@ -97,7 +97,7 @@ async function metadata(uri) {
     return value && typeof value === "object" ? value : null;
   } catch { return null; }
 }
-async function readLogs(address, iface, eventName) {
+async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
   const topic = iface.getEvent(eventName).topicHash;
   const indexed = [];
   let explorerError = null;
@@ -128,7 +128,7 @@ async function readLogs(address, iface, eventName) {
   }
   const scan = async (chunkSize) => {
     const latest=await rpc.getBlockNumber();
-    const from=Math.max(0,latest-10000);
+    const from=Math.max(0,latest-lookbackBlocks);
     const out=[];
     for(let fromBlock=from;fromBlock<=latest;fromBlock+=chunkSize){
       const toBlock=Math.min(latest,fromBlock+chunkSize-1);
@@ -437,7 +437,7 @@ function App() {
         const results = await Promise.all(sources.map(async ([address,abi,eventName,label]) => {
           try {
             const iface = new Contract(address,abi,rpc).interface;
-            const rows = await readLogs(address,iface,eventName);
+            const rows = await readLogs(address,iface,eventName,eventName === "BidPlaced" ? 250000 : 10000);
             return rows.map(row=>{
               const args=row.parsed.args || {};
               let detail="";
