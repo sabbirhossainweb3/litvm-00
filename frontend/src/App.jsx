@@ -88,39 +88,67 @@ async function metadata(uri) {
 }
 async function readLogs(address, iface, eventName) {
   const topic = iface.getEvent(eventName).topicHash;
-  // Use the chain RPC as the source of truth. Explorer address-log endpoints on
-  // this testnet have returned empty/error responses for valid marketplace events.
+  // Explorer indexing is the reliable historical source on LiteForge. Use it
+  // first so older events are not lost when the RPC's recent-block window is empty.
+  try {
+    let cursor = null;
+    const indexed = [];
+    for (let page=0; page<100; page++) {
+      const params = new URLSearchParams({topic});
+      if (cursor) for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
+      const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs?"+params.toString(), {
+        headers:{Accept:"application/json"}, cache:"no-store"
+      });
+      if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
+      const data = await response.json();
+      for (const item of data.items || []) {
+        try {
+          const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
+          if (parsed) indexed.push({
+            parsed, tx:item.transaction_hash, block:Number(item.block_number),
+            logIndex:Number(item.index ?? item.log_index ?? 0)
+          });
+        } catch (error) {
+          console.warn("Could not decode Explorer",eventName,"log",error);
+        }
+      }
+      cursor = data.next_page_params || null;
+      if (!cursor || !(data.items || []).length) break;
+    }
+    if (indexed.length) return indexed;
+  } catch (explorerError) {
+    console.warn("Explorer history unavailable for",eventName,"; trying RPC",explorerError);
+  }
+
+  // Fallback to RPC for recent events when Explorer has not indexed them yet.
   const latest = await rpc.getBlockNumber();
   const from = Math.max(0, latest - 100000);
   const scan = async (chunkSize) => {
     const out = [];
     for (let fromBlock = from; fromBlock <= latest; fromBlock += chunkSize) {
       const toBlock = Math.min(latest, fromBlock + chunkSize - 1);
-      const logs = await rpc.getLogs({
-        address,
-        topics: [topic],
-        fromBlock,
-        toBlock
-      });
+      const logs = await rpc.getLogs({address,topics:[topic],fromBlock,toBlock});
       for (const log of logs) {
         try {
           const parsed = iface.parseLog({topics:log.topics,data:log.data});
-          if (parsed) out.push({parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)});
+          if (parsed) out.push({
+            parsed,tx:log.transactionHash,block:Number(log.blockNumber),
+            logIndex:Number(log.index ?? log.logIndex ?? 0)
+          });
         } catch (error) {
-          console.warn("Could not decode",eventName,"log",error);
+          console.warn("Could not decode RPC",eventName,"log",error);
         }
       }
     }
     return out;
   };
-  try {
-    // 10k block windows are supported by the LiteForge RPC; retry smaller
-    // windows if the provider enforces a stricter eth_getLogs range.
-    return await scan(10000);
-  } catch (firstError) {
+  try { return await scan(10000); }
+  catch (firstError) {
     try { return await scan(2000); }
     catch (secondError) {
-      throw new Error("LiteForge RPC log scan failed ("+(secondError.shortMessage || secondError.message)+"); initial scan: "+(firstError.shortMessage || firstError.message));
+      throw new Error("Explorer and LiteForge RPC event reads failed ("+
+        (secondError.shortMessage || secondError.message)+"); initial RPC scan: "+
+        (firstError.shortMessage || firstError.message));
     }
   }
 }
@@ -641,9 +669,9 @@ function App() {
         {selectedCollectionNfts.length ? <div className="nft-grid">{selectedCollectionNfts.map(nft=>{const listing=listings.find(l=>l.collection.toLowerCase()===nft.collection.toLowerCase() && l.tokenId===nft.id);const item=listing?{...nft,...listing,tokenId:nft.id}:nft;return <NFTCard item={item} listed={!!listing} key={nft.collection+":"+nft.id}/>;})}</div> : <div className="empty-state"><ImagePlus size={32}/><h2>No minted NFTs found</h2><p>This collection has no readable minted token records yet.</p></div>}
       </section>}
 
-      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Events fetched directly from LiteForge RPC and decoded using the deployed contract ABIs.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
+      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Events indexed by LiteForge Explorer, with direct RPC fallback, decoded using the deployed contract ABIs.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
         <div className="activity-list">{events.map((e,i)=><div className="activity-item" key={e.tx+":"+i}><span className="activity-icon"><Activity size={17}/></span><div><b>{e.label}</b><small>{e.detail?e.detail+" · ":""}Block {e.block}</small></div><a href={EXPLORER+"/tx/"+e.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div>
-        {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>The Explorer did not return matching contract events. Listings and ownership are still read directly from contract state.</p></div>}
+        {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>No matching events were returned by the Explorer or recent RPC scan. Listings and ownership are still read directly from contract state.</p></div>}
       </section>}
 
       {page==="My NFTs" && <section><div className="section-heading"><div><span className="eyebrow">YOUR WALLET</span><h1>My NFTs</h1><p>Ownership is verified directly with ERC-721 ownerOf.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
