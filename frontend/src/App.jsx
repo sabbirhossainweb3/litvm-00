@@ -370,6 +370,18 @@ function App() {
   const currentCollection = useMemo(()=>collections.find(c=>c.address.toLowerCase()===collectionFilter.toLowerCase()),[collections,collectionFilter]);
   const selectedCollectionData = useMemo(()=>collections.find(c=>c.address.toLowerCase()===selectedCollection.toLowerCase()),[collections,selectedCollection]);
   const selectedCollectionNfts = useMemo(()=>nfts.filter(n=>n.collection.toLowerCase()===selectedCollection.toLowerCase()),[nfts,selectedCollection]);
+  const selectedCollectionListings = useMemo(()=>listings.filter(l=>l.collection.toLowerCase()===selectedCollection.toLowerCase()),[listings,selectedCollection]);
+  const selectedCollectionFloor = useMemo(()=>selectedCollectionListings.reduce((min,l)=>min===null||l.price<min?l.price:min,null),[selectedCollectionListings]);
+  const selectedCollectionOwners = useMemo(()=>{
+    const owners=new Set();
+    for(const nft of selectedCollectionNfts){
+      const listing=selectedCollectionListings.find(l=>l.tokenId===nft.id);
+      const owner=listing?.seller || nft.owner;
+      if(owner) owners.add(owner.toLowerCase());
+    }
+    return owners.size;
+  },[selectedCollectionNfts,selectedCollectionListings]);
+  const selectedCollectionActivity = useMemo(()=>events.filter(e=>e.collection?.toLowerCase()===selectedCollection.toLowerCase()).slice(0,5),[events,selectedCollection]);
 
   const connect = async () => {
     try {
@@ -610,7 +622,8 @@ function App() {
               else if(eventName==="CollectionCreated")detail=args.name+" ("+args.symbol+") · Creator "+args.creator;
               else if(eventName==="Withdrawal")detail="Account "+args.account+" · "+fmt(args.amount)+" zkLTC";
               else detail=Object.entries(args).filter(([key])=>!/^\\d+$/.test(key)).map(([key,value])=>key+": "+(typeof value==="bigint"?value.toString():String(value))).join(" · ");
-              return {label:eventLabel,tx:row.tx,block:row.block,logIndex:row.logIndex,detail};
+              const eventCollection = cols.some(c=>c.address.toLowerCase()===address.toLowerCase()) ? address : (args.nftContract || args.collection || "");
+              return {label:eventLabel,tx:row.tx,block:row.block,logIndex:row.logIndex,detail,collection:eventCollection};
               });
             } catch(e) {
               console.error("Activity event unavailable",eventName,e);
@@ -681,6 +694,7 @@ function App() {
   const toggleCollectionHidden = (address)=>{const key=address.toLowerCase();setHiddenCollections(current=>({...current,[key]:!current[key]}));};
   const buy = async(listing)=>{
     const c=await contracts();
+    const success=await transact("buy-"+listing.id,()=>c.market.buyNFT(BigInt(listing.id),{value:listing.price}));
     await transact("buy-"+listing.id,()=>c.market.buyNFT(BigInt(listing.id),{value:listing.price}));
   };
   const cancelListing = async(id)=>{
@@ -825,7 +839,7 @@ function App() {
       </button>
       <div className="nft-card-body">
         <div className="nft-card-title"><div><small>{item.collectionName || "LitBazaar"}</small><h3>{item.name}</h3></div><span className="token-number">#{item.tokenId || item.id}</span></div>
-        {listed ? <div className="price-line"><div><small>PRICE</small><b>{fmt(item.price)} <i>zkLTC</i></b></div><span>Fixed price</span></div> : <div className="owner-line"><span>OWNER</span><b>{short(item.owner)}</b></div>}
+        <div className="price-line"><div><small>{listed?"PRICE":"STATUS"}</small><b>{listed ? <>{fmt(item.price)} <i>zkLTC</i></> : "Not listed"}</b></div><span>{listed?"Fixed price":"Not for sale"}</span></div>
         {listed ? <div className="card-actions">
           <button className="button-quiet" onClick={()=>setChosen(item)}>Details</button>
           {account && item.seller.toLowerCase()===account.toLowerCase()
@@ -935,7 +949,16 @@ function App() {
       {page==="Collection" && <section>
         <div className="section-heading"><div><span className="eyebrow">COLLECTION DETAILS</span><h1>{selectedCollectionData?.name || "Collection"}</h1><p>{selectedCollectionData?.symbol || ""} · {selectedCollectionNfts.length} minted NFTs · {selectedCollectionData?.maxSupply || "—"} supply</p></div><button className="button-quiet" onClick={()=>setPage("Collections")}><ArrowLeft size={15}/> Back to collections</button></div>
         <div className="collection-detail-meta"><span>Contract: {short(selectedCollectionData?.address || selectedCollection)}</span><div className="collection-detail-actions">{account && selectedCollectionData?.owner?.toLowerCase()===account.toLowerCase() && <button className="button-primary" onClick={()=>{setMintQuantity("1");setModal("mint");}}>Mint more</button>}<a href={EXPLORER+"/address/"+(selectedCollectionData?.address || selectedCollection)} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></div></div>
-        {selectedCollectionNfts.length ? <div className="nft-grid">{selectedCollectionNfts.map(nft=>{const listing=listings.find(l=>l.collection.toLowerCase()===nft.collection.toLowerCase() && l.tokenId===nft.id);const item=listing?{...nft,...listing,tokenId:nft.id}:nft;return <NFTCard item={item} listed={!!listing} key={nft.collection+":"+nft.id}/>;})}</div> : <div className="empty-state"><ImagePlus size={32}/><h2>No minted NFTs found</h2><p>This collection has no readable minted token records yet.</p></div>}
+         <div className="collection-metrics">
+           <div><small>FLOOR PRICE</small><b>{selectedCollectionFloor===null?"—":fmt(selectedCollectionFloor)+" zkLTC"}</b></div>
+           <div><small>ITEMS</small><b>{selectedCollectionData?.totalMinted ?? selectedCollectionNfts.length}</b></div>
+           <div><small>OWNERS</small><b>{selectedCollectionOwners}</b></div>
+           <div><small>ACTIVE LISTINGS</small><b>{selectedCollectionListings.length}</b></div>
+         </div>
+        {selectedCollectionNfts.length ? <div className="nft-grid">{selectedCollectionNfts.map(nft=>{const listing=selectedCollectionListings.find(l=>l.tokenId===nft.id);const item=listing?{...nft,...listing,tokenId:nft.id}:nft;return <NFTCard item={item} listed={!!listing} key={nft.collection+":"+nft.id}/>;})}</div> : <div className="empty-state"><ImagePlus size={32}/><h2>No minted NFTs found</h2><p>This collection has no readable minted token records yet.</p></div>}
+         <div className="collection-activity"><div className="market-section-head"><div><span className="eyebrow">ON-CHAIN HISTORY</span><h2>Recent Collection Activity</h2></div></div>
+           {selectedCollectionActivity.length ? <div className="activity-list">{selectedCollectionActivity.map((e,i)=><div className="activity-item" key={e.tx+":"+i}><span className="activity-icon"><Activity size={17}/></span><div><b>{e.label}</b><small>{e.detail?e.detail+" · ":""}Block {e.block}</small></div><a href={EXPLORER+"/tx/"+e.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div> : <p className="profile-section-note">No collection-specific events are currently indexed.</p>}
+         </div>
       </section>}
 
       {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Latest 10 transactions across your deployed NFT, marketplace, auction and collection contracts. New transactions replace the oldest entry.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
@@ -1018,7 +1041,7 @@ function App() {
     {modal==="mint" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">COLLECTION MINT</span><h2>Mint more NFTs</h2><p>Total supply is the collection cap. Only the collection owner can mint, and the contract enforces remaining supply, wallet limit, sale window and exact mint price.</p><label>Quantity<input type="number" min="1" step="1" value={mintQuantity} onChange={e=>setMintQuantity(e.target.value)} placeholder="1"/></label><button className="button-primary full" disabled={!account||!!busy||!mintQuantity||!/^\d+$/.test(mintQuantity)||BigInt(mintQuantity||"0")<1n} onClick={mintMore}>{busy==="mint-more"?"Minting…":"Mint NFTs"}</button></section></div>}
     {modal==="list" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">SELL YOUR NFT</span><h2>List on Marketplace</h2><p>Choose an NFT you own and set its price. Listing uses one safeTransferFrom transaction with encoded price data—no separate approval transaction.</p><label>Your NFT<select value={listToken} onChange={e=>setListToken(e.target.value)}><option value="">Select NFT</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection.toLowerCase()+":"+n.id}>{n.name} · #{n.id}</option>)}</select></label><label>Price (zkLTC)<input type="number" min="0" step="0.000001" value={listPrice} onChange={e=>setListPrice(e.target.value)} placeholder="0.05"/></label><button className="button-primary full" disabled={!account||!!busy||!listToken||!listPrice} onClick={list}>{busy==="list"?"Confirm in wallet…":"List NFT"}</button></section></div>}
     {modal==="auction" && <div className="modal-backdrop" onClick={()=>setModal("")}><section className="modal-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setModal("")}><X/></button><span className="eyebrow">START AN AUCTION</span><h2>Create auction</h2><p>The NFT transfers directly to the Auction contract in one wallet transaction.</p><label>Your NFT<select value={auctionToken} onChange={e=>setAuctionToken(e.target.value)}><option value="">Select NFT</option>{owned.map(n=><option key={n.collection+":"+n.id} value={n.collection.toLowerCase()+":"+n.id}>{n.name} · #{n.id}</option>)}</select></label><label>Reserve price (zkLTC)<input type="number" min="0" step="0.000001" value={reserve} onChange={e=>setReserve(e.target.value)} placeholder="0.05"/></label><label>Duration<select value={duration} onChange={e=>setDuration(e.target.value)}><option value="3600">1 hour</option><option value="86400">1 day</option><option value="604800">7 days</option><option value="2592000">30 days</option></select></label><button className="button-primary full" disabled={!account||!!busy||!auctionToken||!reserve} onClick={createAuction}>Create auction</button></section></div>}
-    {chosen && <div className="modal-backdrop" onClick={()=>setChosen(null)}><section className="detail-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setChosen(null)}><X/></button>{chosen.image?<img src={chosen.image} alt={chosen.name}/>:<div className="preview-placeholder"><ImagePlus size={32}/></div>}<span className="eyebrow">NFT DETAILS</span><h2>{chosen.name}</h2><p>{chosen.description||"No description available."}</p><dl><dt>Token ID</dt><dd>#{chosen.tokenId||chosen.id}</dd><dt>Collection</dt><dd>{chosen.collectionName||collections.find(c=>c.address.toLowerCase()===chosen.collection?.toLowerCase())?.name||"LitBazaar"}</dd><dt>Owner</dt><dd>{short(chosen.owner||chosen.seller)}</dd><dt>Contract</dt><dd>{short(chosen.collection)}</dd></dl><a href={EXPLORER+"/address/"+chosen.collection} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></section></div>}
+    {chosen && <div className="modal-backdrop" onClick={()=>setChosen(null)}><section className="detail-card" onClick={e=>e.stopPropagation()}><button className="modal-close" onClick={()=>setChosen(null)}><X/></button>{chosen.image?<img src={chosen.image} alt={chosen.name}/>:<div className="preview-placeholder"><ImagePlus size={32}/></div>}<span className="eyebrow">NFT DETAILS</span><h2>{chosen.name}</h2><p>{chosen.description||"No description available."}</p>{(()=>{const collection=collections.find(c=>c.address.toLowerCase()===chosen.collection?.toLowerCase());const creator=collection?.creator||collection?.owner||"Not available";const isListed=chosen.price!==undefined&&chosen.seller;return <><dl><dt>Token ID</dt><dd>#{chosen.tokenId||chosen.id}</dd><dt>Collection</dt><dd>{chosen.collectionName||collection?.name||"LitBazaar"}</dd><dt>Owner</dt><dd>{short(chosen.seller||chosen.owner)}</dd><dt>Creator</dt><dd>{short(creator)}</dd><dt>Price</dt><dd>{isListed?fmt(chosen.price)+" zkLTC":"Not listed for sale"}</dd><dt>Contract</dt><dd>{short(chosen.collection)}</dd></dl><div className="detail-actions">{isListed&&chosen.seller?.toLowerCase()!==account?.toLowerCase()&&<button className="button-primary" disabled={!account||!!busy} onClick={()=>buy(chosen)}>{busy==="buy-"+chosen.id?"Buying…":"Buy NFT"}</button>}<button className="button-quiet" disabled title="Make Offer is not supported by the currently deployed Marketplace contract.">Make Offer · Coming soon</button></div><p className="detail-note">Offers are not enabled in the current on-chain Marketplace contract yet.</p></>})()}<a href={EXPLORER+"/address/"+chosen.collection} target="_blank" rel="noreferrer">View contract <ExternalLink size={14}/></a></section></div>
     {loading && listings.length>0 && <div className="refresh-indicator"><LoaderCircle className="spin" size={14}/> Syncing on-chain data</div>}
   </div>;
 }
