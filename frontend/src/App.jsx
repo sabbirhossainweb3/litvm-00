@@ -458,23 +458,31 @@ function App() {
           c.description = baseMeta?.description || "";
           setCollections(cols.map(item=>({...item})));
           const ids = Array.from({length:Math.min(c.totalMinted,5000)},(_,i)=>i+1);
-          for (let offset=0; offset<ids.length; offset+=24) {
-            const batch = ids.slice(offset,offset+24);
-            const tokenRows = await Promise.all(batch.map(async id=>{
+          // Resolve a larger group concurrently, but publish completed tokens as
+          // soon as metadata is ready instead of waiting for the slowest token.
+          for (let offset=0; offset<ids.length; offset+=48) {
+            const batch = ids.slice(offset,offset+48);
+            let completedSincePaint = 0;
+            await Promise.all(batch.map(async id=>{
               try {
                 const [owner,uri] = await Promise.all([nft.ownerOf(id),nft.tokenURI(id)]);
                 const tokenMeta = await metadata(uri);
                 const md = tokenMeta || baseMeta || {};
-                return {
+                items.push({
                   collection:c.address,id:String(id),owner,uri,
                   name:md.name || (c.name+" #"+id),
                   description:md.description || c.description || "",
                   image:gateway(md.image || md.image_url || md.animation_url || c.image || "")
-                };
-              } catch { return null; }
+                });
+                completedSincePaint++;
+                // Update the UI in small groups to avoid a React render for every token.
+                if (completedSincePaint >= 6) {
+                  completedSincePaint = 0;
+                  setNfts([...items]);
+                }
+              } catch { /* A burned or unreadable token must not block the rest. */ }
             }));
-            items.push(...tokenRows.filter(Boolean));
-            // Reveal each token batch immediately so NFT cards can appear progressively.
+            // Flush any remaining completed tokens after this group.
             setNfts([...items]);
           }
         } catch(e) { console.warn("NFT collection scan",c.address,e); }
