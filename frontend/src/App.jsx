@@ -886,7 +886,7 @@ function App() {
 
       {page==="Discover" && <section className="discover-page magic-market-home">
         <div className="market-welcome">
-          <div><span className="eyebrow">LITVM · LITEFORGE TESTNET</span><h1>Discover NFTs</h1><p>Explore live collections and NFTs trading on LitBazaar.</p></div>
+          <div><span className="eyebrow">LITVM · LITEFORGE TESTNET</span><h1>Welcome to LitBazaar</h1><p>Your gateway to digital collectibles.</p></div>
           <button className="button-quiet" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading?"spin":""}/> Refresh data</button>
         </div>
         <div className="discover-volume-strip market-stats">
