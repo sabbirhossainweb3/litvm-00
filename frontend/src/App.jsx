@@ -887,8 +887,41 @@ function App() {
             {["My NFTs","My Collections"].map(tab=><button key={tab} className={profileTab===tab?"profile-tab-active":""} onClick={()=>setProfileTab(tab)}>{tab} <span>{tab==="My NFTs"?owned.length:collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).length}</span></button>)}
             <button className="button-quiet profile-refresh" onClick={refresh}><RefreshCw size={14}/> Refresh</button>
           </div>
-          {profileTab==="My NFTs" ? (owned.length?<><p className="profile-section-note">Your NFTs are shown below. Use Sell or Auction to manage an NFT you own.</p><div className="nft-grid">{owned.map(item=><NFTCard item={item} key={item.collection+":"+item.id}/>)}</div></>:<div className="empty-state"><ImagePlus size={32}/><h2>No NFTs in this wallet</h2><p>NFTs you own will appear here automatically from the LiteForge contracts.</p></div>) :
-            (collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).length ? <div className="collection-grid">{collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).map(item=><article className="collection-card profile-collection-card" key={item.address}><div className="collection-card-art">{item.image?<img src={item.image} alt={item.name}/>:<div className="collection-placeholder"><Sparkles size={30}/></div>}<span>{item.symbol}</span></div><div className="collection-card-body"><h3>{item.name}</h3><p>{item.totalMinted||0} minted · {item.maxSupply||"—"} supply</p><small>{short(item.address)}</small><div className="collection-management-status"><span className={item.paused ? "collection-status-paused" : "collection-status-live"}>{item.paused ? "Minting & transfers paused" : "Collection active"}</span>{hiddenCollections[item.address.toLowerCase()] && <span className="collection-status-hidden">Hidden from directory</span>}</div><div className="profile-collection-actions"><button className="button-quiet" onClick={()=>{setSelectedCollection(item.address);setPage("Collection");}}>Manage</button><button className="button-quiet" disabled={item.owner?.toLowerCase()!==account.toLowerCase()||!!busy} onClick={()=>toggleCollectionPause(item)}>{item.paused ? "Resume" : "Pause"}</button><button className="button-quiet" onClick={()=>toggleCollectionHidden(item.address)}>{hiddenCollections[item.address.toLowerCase()] ? "Show" : "Hide"}</button><button className="button-primary" disabled={!!busy||item.owner?.toLowerCase()!==account.toLowerCase()||item.paused} onClick={()=>{setSelectedCollection(item.address);setMintQuantity("1");setModal("mint");}}><Plus size={14}/> Mint NFT</button></div></div></article>)}</div> : <div className="empty-state"><Grid2X2 size={32}/><h2>No collections created yet</h2><p>Collections created by this wallet will appear here.</p></div>)
+          {profileTab === "My NFTs" ? (
+            owned.length ? (
+              <div>
+                <p className="profile-section-note">Your NFTs are shown below. Use Sell or Auction to manage an NFT you own.</p>
+                <div className="nft-grid">{owned.map(item=><NFTCard item={item} key={item.collection+":"+item.id}/>)}</div>
+              </div>
+            ) : (
+              <div className="empty-state"><ImagePlus size={32}/><h2>No NFTs in this wallet</h2><p>NFTs you own will appear here automatically from the LiteForge contracts.</p></div>
+            )
+          ) : (
+            collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).length ? (
+              <div className="collection-grid">
+                {collections.filter(c=>c.creator?.toLowerCase()===account.toLowerCase()).map(item=>(
+                  <article className="collection-card profile-collection-card" key={item.address}>
+                    <div className="collection-card-art">{item.image?<img src={item.image} alt={item.name}/>:<div className="collection-placeholder"><Sparkles size={30}/></div>}<span>{item.symbol}</span></div>
+                    <div className="collection-card-body">
+                      <h3>{item.name}</h3><p>{item.totalMinted||0} minted · {item.maxSupply||"—"} supply</p><small>{short(item.address)}</small>
+                      <div className="collection-management-status">
+                        <span className={item.paused ? "collection-status-paused" : "collection-status-live"}>{item.paused ? "Minting & transfers paused" : "Collection active"}</span>
+                        {hiddenCollections[item.address.toLowerCase()] && <span className="collection-status-hidden">Hidden from directory</span>}
+                      </div>
+                      <div className="profile-collection-actions">
+                        <button className="button-quiet" onClick={()=>{setSelectedCollection(item.address);setPage("Collection");}}>Manage</button>
+                        <button className="button-quiet" disabled={item.owner?.toLowerCase()!==account.toLowerCase()||!!busy} onClick={()=>toggleCollectionPause(item)}>{item.paused ? "Resume" : "Pause"}</button>
+                        <button className="button-quiet" onClick={()=>toggleCollectionHidden(item.address)}>{hiddenCollections[item.address.toLowerCase()] ? "Show" : "Hide"}</button>
+                        <button className="button-primary" disabled={!!busy||item.owner?.toLowerCase()!==account.toLowerCase()||item.paused} onClick={()=>{setSelectedCollection(item.address);setMintQuantity("1");setModal("mint");}}><Plus size={14}/> Mint NFT</button>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-state"><Grid2X2 size={32}/><h2>No collections created yet</h2><p>Collections created by this wallet will appear here.</p></div>
+            )
+          )}
         </>}
       </section>}
 
