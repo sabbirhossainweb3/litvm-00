@@ -128,7 +128,7 @@ async function readLogs(address, iface, eventName) {
   }
   const scan = async (chunkSize) => {
     const latest=await rpc.getBlockNumber();
-    const from=Math.max(0,latest-100000);
+    const from=Math.max(0,latest-10000);
     const out=[];
     for(let fromBlock=from;fromBlock<=latest;fromBlock+=chunkSize){
       const toBlock=Math.min(latest,fromBlock+chunkSize-1);
