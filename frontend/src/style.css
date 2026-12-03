@@ -145,3 +145,19 @@
  .marketplace-filters select{font-size:10px;padding:0 8px}
  .marketplace-page .nft-grid,.magic-market-home .nft-grid{gap:9px}
 }
+
+
+/* Consistent NFT pricing and richer collection/detail information */
+.collection-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 22px}
+.collection-metrics>div{display:flex;flex-direction:column;gap:7px;min-width:0;padding:16px;border:1px solid var(--line);border-radius:11px;background:#111720}
+.collection-metrics small{color:#929aaa;font-size:9px;letter-spacing:.8px}
+.collection-metrics b{font:600 16px 'Space Grotesk';color:#f3f5f8;overflow-wrap:anywhere}
+.collection-activity{margin-top:38px}
+.detail-actions{display:flex;gap:9px;flex-wrap:wrap;margin:18px 0 8px}
+.detail-actions button{min-height:38px}
+.detail-note{font-size:10px!important;color:#929aaa!important;margin:7px 0 12px!important}
+.nft-card .price-line{min-height:49px}
+.nft-card .price-line>div{min-width:0}
+.nft-card .price-line b{display:block;overflow-wrap:anywhere}
+@media(max-width:700px){.collection-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.collection-metrics>div{padding:13px}.collection-metrics b{font-size:14px}}
+@media(max-width:420px){.detail-actions{flex-direction:column}.detail-actions button{width:100%}}
