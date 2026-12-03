@@ -819,7 +819,7 @@ function App() {
           <button className="button-quiet" onClick={refresh} disabled={loading}><RefreshCw size={15} className={loading?"spin":""}/> Refresh data</button>
         </div>
         <div className="discover-volume-strip market-stats">
-          <div><span className="eyebrow">24H SALES VOLUME</span><b>{fmt(recentSalesVolume)} <i>zkLTC</i></b><small>Rolling last 10,000 LiteForge blocks</small></div>
+          <div><span className="eyebrow">RECENT SALES VOLUME</span><b>{fmt(recentSalesVolume)} <i>zkLTC</i></b><small>Rolling last 10,000 LiteForge blocks</small></div>
           <div><span className="eyebrow">ACTIVE LISTINGS</span><b>{visibleListings.length.toLocaleString()}</b><small>Live NFTs available to collect</small></div>
           <div><span className="eyebrow">LIVE COLLECTIONS</span><b>{collectionRows.length.toLocaleString()}</b><small>Visible collections on LitBazaar</small></div>
         </div>
@@ -840,12 +840,17 @@ function App() {
           <div className="empty-state compact-empty"><ShoppingBag size={28}/><h2>No active listings yet</h2><p>When an NFT is listed on LitBazaar, it will appear here with its live on-chain price.</p></div>}
       </section>}
 
-      {page==="Marketplace" && <section>
-        <div className="section-heading"><div><span className="eyebrow">SECONDARY MARKET</span><h1>Marketplace</h1><p>Only active listings read from the deployed Marketplace contract. List NFTs from My NFTs.</p></div></div>
-        <div className="filter-row"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search listings"/></div>
-          <select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
-          <select value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select>
+      {page==="Marketplace" && <section className="marketplace-page">
+        <div className="market-welcome"><div><span className="eyebrow">LITBAZAAR · SECONDARY MARKET</span><h1>Explore NFTs</h1><p>Discover and collect NFTs listed by the LitBazaar community.</p></div><span className="live-label"><i/> LIVE ON-CHAIN</span></div>
+        <div className="discover-volume-strip market-stats market-stats-compact">
+          <div><span className="eyebrow">RECENT SALES VOLUME</span><b>{fmt(recentSalesVolume)} <i>zkLTC</i></b><small>Rolling last 10,000 LiteForge blocks</small></div>
+          <div><span className="eyebrow">AVAILABLE TO BUY</span><b>{visibleListings.length.toLocaleString()}</b><small>Active listings across visible collections</small></div>
         </div>
+        <div className="marketplace-toolbar"><div className="search-box"><Search size={17}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search NFTs or collections"/></div>
+          <div className="marketplace-filters"><select value={collectionFilter} onChange={e=>setCollectionFilter(e.target.value)}><option value="all">All collections</option>{collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=><option key={c.address} value={c.address}>{c.name}</option>)}</select>
+          <select value={sort} onChange={e=>setSort(e.target.value)}><option value="newest">Recently listed</option><option value="price-low">Price: low to high</option><option value="price-high">Price: high to low</option></select></div>
+        </div>
+        <div className="market-section-head marketplace-results-head"><div><span className="eyebrow">LIVE LISTINGS</span><h2>All NFTs</h2><p>{visibleListings.length.toLocaleString()} items currently available.</p></div></div>
         {visibleListings.length?<div className="nft-grid">{visibleListings.map(item=><NFTCard item={item} listed key={item.id}/>)}</div>:<div className="empty-state"><ShoppingBag size={32}/><h2>No active listings found</h2><p>There are no matching live listings in the on-chain Marketplace contract.</p></div>}
       </section>}
 
