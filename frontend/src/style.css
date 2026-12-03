@@ -9,3 +9,5 @@
 
 .collection-detail-meta{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-8px 0 22px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#11151d;color:#9da6b5;font-size:11px}.collection-detail-meta a{display:inline-flex;align-items:center;gap:6px;color:var(--lime)}
 @media(max-width:520px){.collection-detail-meta{align-items:flex-start;flex-direction:column;overflow-wrap:anywhere}}
+
+.collection-detail-actions{display:flex;align-items:center;gap:14px}.collection-detail-actions a{display:inline-flex;align-items:center;gap:6px;color:var(--lime);font-size:11px}
