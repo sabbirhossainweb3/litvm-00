@@ -87,15 +87,26 @@ const gateway = (uri) => {
   if (s.startsWith("ar://")) return "https://arweave.net/"+s.slice(5);
   return s;
 };
+// Reuse metadata across cards and refreshes. Keep in-flight requests too,
+// so the same IPFS URL is never downloaded twice at the same time.
+const metadataCache = new Map();
 async function metadata(uri) {
   const url = gateway(uri);
   if (!url) return null;
-  try {
-    const response = await fetch(url, { cache:"no-store" });
-    if (!response.ok) return null;
-    const value = await response.json();
-    return value && typeof value === "object" ? value : null;
-  } catch { return null; }
+  const cached = metadataCache.get(url);
+  if (cached && Date.now() - cached.time < 5 * 60 * 1000) return cached.promise;
+  const promise = (async () => {
+    try {
+      const response = await fetch(url, { cache:"force-cache" });
+      if (!response.ok) return null;
+      const value = await response.json();
+      return value && typeof value === "object" ? value : null;
+    } catch { return null; }
+  })();
+  metadataCache.set(url, { time:Date.now(), promise });
+  const value = await promise;
+  if (!value) metadataCache.delete(url);
+  return value;
 }
 // Cache the Explorer history once per contract address. Blockscout's
 // address-logs endpoint does not accept a topic query parameter; filter topics
@@ -404,23 +415,27 @@ function App() {
     setLoading(true);
     setError("");
     try {
-      for (const [label,address] of Object.entries(ADDR)) {
-        const code = await rpc.getCode(address);
-        if (code==="0x") throw new Error(label+" contract has no bytecode at the configured address.");
-      }
+      const codeChecks = await Promise.all(Object.entries(ADDR).map(async ([label,address]) => ({
+        label, code: await rpc.getCode(address)
+      })));
+      const missingCode = codeChecks.find(item => item.code === "0x");
+      if (missingCode) throw new Error(missingCode.label+" contract has no bytecode at the configured address.");
       const factory = new Contract(ADDR.factory,FACTORY_ABI,rpc);
       const market = new Contract(ADDR.market,MARKET_ABI,rpc);
       const auction = new Contract(ADDR.auction,AUCTION_ABI,rpc);
       const count = Number(await factory.collectionCount());
       const cols = [{address:ADDR.nft,name:await new Contract(ADDR.nft,NFT_ABI,rpc).name(),symbol:await new Contract(ADDR.nft,NFT_ABI,rpc).symbol()}];
-      for (let id=1; id<=count; id++) {
-        try {
-          const c = await factory.collections(id);
-          const address = c[0];
-          if (address && address!=="0x0000000000000000000000000000000000000000" && !cols.some(x=>x.address.toLowerCase()===address.toLowerCase())) {
-            cols.push({address,creator:c[1],name:c[2],symbol:c[3],createdAt:Number(c[4])});
-          }
-        } catch(e) { console.warn("Factory collection read",id,e); }
+      // Read factory collection records concurrently instead of one RPC round-trip per ID.
+      const factoryRows = await Promise.all(Array.from({length:count},(_,i)=>i+1).map(async id=>{
+        try { return {id,row:await factory.collections(id)}; }
+        catch(e) { console.warn("Factory collection read",id,e); return null; }
+      }));
+      for (const entry of factoryRows) {
+        if (!entry) continue;
+        const c=entry.row, address=c[0];
+        if (address && address!=="0x0000000000000000000000000000000000000000" && !cols.some(x=>x.address.toLowerCase()===address.toLowerCase())) {
+          cols.push({address,creator:c[1],name:c[2],symbol:c[3],createdAt:Number(c[4])});
+        }
       }
       const items = [];
       for (const c of cols) {
@@ -459,9 +474,16 @@ function App() {
       const nftMap = new Map(items.map(n=>[n.collection.toLowerCase()+":"+n.id,n]));
       const nextListing = Number(await market.nextListingId());
       const liveListings = [];
-      for (let id=1; id<nextListing; id++) {
-        try {
-          const row = await market.listings(id);
+      // Bound concurrency to avoid overwhelming the public LiteForge RPC.
+      for (let start=1; start<nextListing; start+=30) {
+        const ids=Array.from({length:Math.min(30,nextListing-start)},(_,i)=>start+i);
+        const rows=await Promise.all(ids.map(async id=>{
+          try { return {id,row:await market.listings(id)}; }
+          catch(e) { console.warn("Listing read",id,e); return null; }
+        }));
+        for (const entry of rows) {
+          if (!entry) continue;
+          const {id,row}=entry;
           if (row[4]) {
             const item = nftMap.get(row[0].toLowerCase()+":"+row[1].toString());
             const col = cols.find(c=>c.address.toLowerCase()===row[0].toLowerCase());
@@ -471,13 +493,19 @@ function App() {
               collectionName:col?.name || short(row[0]),owner:item?.owner || row[2]
             });
           }
-        } catch(e) { console.warn("Listing read",id,e); }
+        }
       }
       const nextAuction = Number(await auction.nextAuctionId());
       const liveAuctions = [];
-      for (let id=1; id<nextAuction; id++) {
-        try {
-          const row = await auction.auctions(id);
+      for (let start=1; start<nextAuction; start+=30) {
+        const ids=Array.from({length:Math.min(30,nextAuction-start)},(_,i)=>start+i);
+        const rows=await Promise.all(ids.map(async id=>{
+          try { return {id,row:await auction.auctions(id)}; }
+          catch(e) { console.warn("Auction read",id,e); return null; }
+        }));
+        for (const entry of rows) {
+          if (!entry) continue;
+          const {id,row}=entry;
           if (row[2] && row[2]!=="0x0000000000000000000000000000000000000000" && (!row[7] || (row[7] && !row[8] && row[5]!=="0x0000000000000000000000000000000000000000"))) {
             const item = nftMap.get(row[0].toLowerCase()+":"+row[1].toString());
             const col = cols.find(c=>c.address.toLowerCase()===row[0].toLowerCase());
@@ -488,7 +516,7 @@ function App() {
               collectionName:col?.name || short(row[0])
             });
           }
-        } catch(e) { console.warn("Auction read",id,e); }
+        }
       }
       setCollections(cols);
       setNfts(items);
