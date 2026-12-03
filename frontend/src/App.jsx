@@ -88,24 +88,44 @@ async function metadata(uri) {
 }
 async function readLogs(address, iface, eventName) {
   const topic = iface.getEvent(eventName).topicHash;
-  let cursor = null;
-  const out = [];
-  for (let page=0; page<100; page++) {
-    const params = new URLSearchParams({topic});
-    if (cursor) for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
-    const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs?"+params.toString(), {headers:{Accept:"application/json"},cache:"no-store"});
-    if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
-    const data = await response.json();
-    for (const item of data.items || []) {
-      try {
-        const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
-        out.push({parsed,tx:item.transaction_hash,block:Number(item.block_number)});
-      } catch {}
+  const scan = async (filterTopic) => {
+    let cursor = null;
+    const out = [];
+    for (let page=0; page<100; page++) {
+      const params = new URLSearchParams();
+      if (filterTopic) params.set("topic", topic);
+      if (cursor) {
+        // Blockscout versions expose either cursor or the legacy pagination tuple.
+        if (typeof cursor === "string") params.set("cursor", cursor);
+        else for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
+      }
+      const suffix = params.toString();
+      const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs"+(suffix?"?"+suffix:""), {headers:{Accept:"application/json"},cache:"no-store"});
+      if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
+      const data = await response.json();
+      for (const item of data.items || []) {
+        try {
+          // Filter locally as well: some LiteForge Explorer versions ignore or reject topic filters.
+          if (!item.topics?.length || item.topics[0].toLowerCase() !== topic.toLowerCase()) continue;
+          const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
+          if (parsed) out.push({parsed,tx:item.transaction_hash,block:Number(item.block_number)});
+        } catch {}
+      }
+      cursor = data.next_page_params;
+      if (!cursor || !(data.items || []).length) return out;
     }
-    cursor = data.next_page_params;
-    if (!cursor || !(data.items || []).length) return out;
+    throw new Error("Explorer event pagination exceeded 100 pages.");
+  };
+  try {
+    const filtered = await scan(true);
+    // Empty filtered results may mean this Explorer deployment does not apply its topic parameter.
+    return filtered.length ? filtered : await scan(false);
+  } catch (filteredError) {
+    try { return await scan(false); }
+    catch (fallbackError) {
+      throw new Error("Filtered logs failed ("+filteredError.message+"); unfiltered fallback failed ("+fallbackError.message+").");
+    }
   }
-  throw new Error("Explorer event pagination exceeded 100 pages.");
 }
 function App() {
   const [page,setPage] = useState("Discover");
