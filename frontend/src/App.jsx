@@ -97,64 +97,85 @@ async function metadata(uri) {
     return value && typeof value === "object" ? value : null;
   } catch { return null; }
 }
+// Cache the Explorer history once per contract address. Blockscout's
+// address-logs endpoint does not accept a topic query parameter; filter topics
+// locally after retrieving the paginated address history.
+const explorerAddressLogs = new Map();
 async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
-  const topic = iface.getEvent(eventName).topicHash;
-  const indexed = [];
+  const topic = iface.getEvent(eventName).topicHash.toLowerCase();
+  const key = address.toLowerCase();
   let explorerError = null;
-  // Keep historical Explorer logs, but also query RPC because Explorer indexing
-  // can lag behind newly mined events such as BidPlaced.
+  let indexed = [];
   try {
-    let cursor = null;
-    for (let page=0; page<250; page++) {
-      const params = new URLSearchParams({topic});
-      if (cursor) for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
-      const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs?"+params.toString(), {
-        headers:{Accept:"application/json"}, cache:"no-store"
-      });
-      if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
-      const data = await response.json();
-      for (const item of data.items || []) {
-        try {
-          const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
-          if (parsed) indexed.push({parsed,tx:item.transaction_hash,block:Number(item.block_number),logIndex:Number(item.index ?? item.log_index ?? 0)});
-        } catch (error) { console.warn("Could not decode Explorer",eventName,"log",error); }
-      }
-      cursor = data.next_page_params || null;
-      if (!cursor || !(data.items || []).length) break;
+    let cached = explorerAddressLogs.get(key);
+    if (!cached || Date.now() - cached.time > 30000) {
+      const promise = (async () => {
+        const all = [];
+        let cursor = null;
+        for (let page=0; page<250; page++) {
+          const params = new URLSearchParams();
+          if (cursor) for (const [name,value] of Object.entries(cursor)) params.set(name,String(value));
+          const suffix = params.size ? "?"+params.toString() : "";
+          const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs"+suffix, {
+            headers:{Accept:"application/json"}, cache:"no-store"
+          });
+          if (!response.ok) throw new Error("Explorer address logs returned HTTP "+response.status);
+          const data = await response.json();
+          all.push(...(data.items || []));
+          cursor = data.next_page_params || null;
+          if (!cursor || !(data.items || []).length) break;
+        }
+        return all;
+      })();
+      cached = {time:Date.now(),promise};
+      explorerAddressLogs.set(key,cached);
+      try { cached.rows = await promise; }
+      catch (error) { explorerAddressLogs.delete(key); throw error; }
+    } else if (!cached.rows) {
+      cached.rows = await cached.promise;
     }
+    indexed = (cached.rows || []).filter(item =>
+      String(item.topics?.[0] || "").toLowerCase() === topic
+    ).flatMap(item => {
+      try {
+        const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
+        return parsed ? [{parsed,tx:item.transaction_hash,block:Number(item.block_number),logIndex:Number(item.index ?? item.log_index ?? 0)}] : [];
+      } catch (error) {
+        console.warn("Could not decode Explorer",eventName,"log",error);
+        return [];
+      }
+    });
   } catch (error) {
-    explorerError=error;
-    console.warn("Explorer history unavailable for",eventName,error);
+    explorerError = error;
+    console.warn("Explorer history unavailable for",address,eventName,error);
   }
-  const scan = async (chunkSize) => {
-    const latest=await rpc.getBlockNumber();
-    const from=Math.max(0,latest-lookbackBlocks);
-    const out=[];
-    for(let fromBlock=from;fromBlock<=latest;fromBlock+=chunkSize){
-      const toBlock=Math.min(latest,fromBlock+chunkSize-1);
-      const logs=await rpc.getLogs({address,topics:[topic],fromBlock,toBlock});
-      for(const log of logs){
-        try{
-          const parsed=iface.parseLog({topics:log.topics,data:log.data});
-          if(parsed)out.push({parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)});
-        }catch(error){console.warn("Could not decode RPC",eventName,"log",error);}
-      }
+
+  // Explorer is the historical source. If it worked, do not issue a redundant
+  // RPC scan for every event. RPC is only a recent-window fallback when Explorer
+  // is unavailable, with a single bounded query to avoid retry storms.
+  let rpcRows = [];
+  let rpcError = null;
+  if (explorerError) {
+    try {
+      const latest = await rpc.getBlockNumber();
+      const fromBlock = Math.max(0, latest - Math.min(lookbackBlocks,10000));
+      const logs = await rpc.getLogs({address,topics:[topic],fromBlock,toBlock:latest});
+      rpcRows = logs.map(log => {
+        const parsed = iface.parseLog({topics:log.topics,data:log.data});
+        return parsed ? {parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)} : null;
+      }).filter(Boolean);
+    } catch (error) {
+      rpcError = error;
+      console.warn("RPC recent event fallback unavailable for",address,eventName,error);
     }
-    return out;
-  };
-  let rpcRows=[],rpcError=null;
-  try{rpcRows=await scan(10000);}
-  catch(firstError){
-    try{rpcRows=await scan(2000);}
-    catch(secondError){rpcError=secondError;console.warn("RPC history unavailable for",eventName,secondError);}
   }
-  const merged=new Map();
-  for(const row of [...indexed,...rpcRows]){
-    const key=String(row.tx||"").toLowerCase()+":"+row.logIndex;
-    if(row.tx&&!merged.has(key))merged.set(key,row);
+  const merged = new Map();
+  for (const row of [...indexed,...rpcRows]) {
+    const id = String(row.tx || "").toLowerCase()+":"+row.logIndex;
+    if (row.tx && !merged.has(id)) merged.set(id,row);
   }
-  if(merged.size)return [...merged.values()];
-  if(rpcError)throw new Error("Explorer and LiteForge RPC event reads failed ("+(rpcError.shortMessage||rpcError.message)+")"+(explorerError?"; Explorer: "+(explorerError.message||explorerError):""));
+  if (merged.size || !explorerError) return [...merged.values()];
+  if (rpcError) throw new Error("Explorer and RPC unavailable ("+(rpcError.shortMessage || rpcError.message)+")");
   return [];
 }
 function App() {
@@ -434,11 +455,16 @@ function App() {
           [ADDR.auction,AUCTION_ABI,"CollectionApprovalUpdated","Auction collection approval updated"],
           [ADDR.auction,AUCTION_ABI,"Withdrawal","Auction withdrawal"]
         ];
-        const results = await Promise.all(sources.map(async ([address,abi,eventName,label]) => {
-          try {
-            const iface = new Contract(address,abi,rpc).interface;
-            const rows = await readLogs(address,iface,eventName,eventName === "BidPlaced" ? 250000 : 10000);
-            return rows.map(row=>{
+        const results = new Array(sources.length);
+        let sourceIndex = 0;
+        const workers = Array.from({length:3},async()=>{
+          while (sourceIndex < sources.length) {
+            const current = sourceIndex++;
+            const [address,abi,eventName,label] = sources[current];
+            try {
+              const iface = new Contract(address,abi,rpc).interface;
+              const rows = await readLogs(address,iface,eventName,eventName === "BidPlaced" ? 250000 : 10000);
+              results[current] = rows.map(row=>{
               const args=row.parsed.args || {};
               let detail="";
               if(eventName==="NFTSold")detail="Buyer "+args.buyer+" · Seller "+args.seller+" · Price "+fmt(args.price)+" zkLTC";
@@ -453,18 +479,21 @@ function App() {
               else if(eventName==="Withdrawal")detail="Account "+args.account+" · "+fmt(args.amount)+" zkLTC";
               else detail=Object.entries(args).filter(([key])=>!/^\\d+$/.test(key)).map(([key,value])=>key+": "+(typeof value==="bigint"?value.toString():String(value))).join(" · ");
               return {label,tx:row.tx,block:row.block,logIndex:row.logIndex,detail};
-            });
-          } catch(e) {
-            console.error("Activity event unavailable",eventName,e);
-            failures.push(eventName+": "+(e.shortMessage || e.message || "RPC log query failed"));
-            return [];
+              });
+            } catch(e) {
+              console.error("Activity event unavailable",eventName,e);
+              failures.push(eventName+": "+(e.shortMessage || e.message || "event query failed"));
+              results[current] = [];
+            }
           }
-        }));
-        for (const rows of results) activity.push(...rows);
+        });
+        await Promise.all(workers);
+        for (const rows of results) activity.push(...(rows || []));
         activity.sort((a,b)=>b.block-a.block || (b.logIndex||0)-(a.logIndex||0));
         setEvents(activity);
         if (failures.length) {
-          setError("Some Activity events could not be loaded from LiteForge RPC: "+failures.join(" | "));
+          console.warn("Some Activity event groups could not be loaded:",failures);
+          if (!activity.length) setError("Activity history is temporarily unavailable. Please refresh in a moment.");
         }
       };
       loadActivity().catch(e=>console.warn("Activity background load failed",e));
