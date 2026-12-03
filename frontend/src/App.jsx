@@ -88,42 +88,39 @@ async function metadata(uri) {
 }
 async function readLogs(address, iface, eventName) {
   const topic = iface.getEvent(eventName).topicHash;
-  const scan = async (filterTopic) => {
-    let cursor = null;
+  // Use the chain RPC as the source of truth. Explorer address-log endpoints on
+  // this testnet have returned empty/error responses for valid marketplace events.
+  const latest = await rpc.getBlockNumber();
+  const from = Math.max(0, latest - 100000);
+  const scan = async (chunkSize) => {
     const out = [];
-    for (let page=0; page<100; page++) {
-      const params = new URLSearchParams();
-      if (filterTopic) params.set("topic", topic);
-      if (cursor) {
-        // Blockscout versions expose either cursor or the legacy pagination tuple.
-        if (typeof cursor === "string") params.set("cursor", cursor);
-        else for (const [key,value] of Object.entries(cursor)) params.set(key,String(value));
-      }
-      const suffix = params.toString();
-      const response = await fetch(EXPLORER+"/api/v2/addresses/"+address+"/logs"+(suffix?"?"+suffix:""), {headers:{Accept:"application/json"},cache:"no-store"});
-      if (!response.ok) throw new Error("Explorer event API returned HTTP "+response.status);
-      const data = await response.json();
-      for (const item of data.items || []) {
+    for (let fromBlock = from; fromBlock <= latest; fromBlock += chunkSize) {
+      const toBlock = Math.min(latest, fromBlock + chunkSize - 1);
+      const logs = await rpc.getLogs({
+        address,
+        topics: [topic],
+        fromBlock,
+        toBlock
+      });
+      for (const log of logs) {
         try {
-          // Filter locally as well: some LiteForge Explorer versions ignore or reject topic filters.
-          if (!item.topics?.length || item.topics[0].toLowerCase() !== topic.toLowerCase()) continue;
-          const parsed = iface.parseLog({topics:item.topics,data:item.data || "0x"});
-          if (parsed) out.push({parsed,tx:item.transaction_hash,block:Number(item.block_number)});
-        } catch {}
+          const parsed = iface.parseLog({topics:log.topics,data:log.data});
+          if (parsed) out.push({parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)});
+        } catch (error) {
+          console.warn("Could not decode",eventName,"log",error);
+        }
       }
-      cursor = data.next_page_params;
-      if (!cursor || !(data.items || []).length) return out;
     }
-    throw new Error("Explorer event pagination exceeded 100 pages.");
+    return out;
   };
   try {
-    const filtered = await scan(true);
-    // Empty filtered results may mean this Explorer deployment does not apply its topic parameter.
-    return filtered.length ? filtered : await scan(false);
-  } catch (filteredError) {
-    try { return await scan(false); }
-    catch (fallbackError) {
-      throw new Error("Filtered logs failed ("+filteredError.message+"); unfiltered fallback failed ("+fallbackError.message+").");
+    // 10k block windows are supported by the LiteForge RPC; retry smaller
+    // windows if the provider enforces a stricter eth_getLogs range.
+    return await scan(10000);
+  } catch (firstError) {
+    try { return await scan(2000); }
+    catch (secondError) {
+      throw new Error("LiteForge RPC log scan failed ("+(secondError.shortMessage || secondError.message)+"); initial scan: "+(firstError.shortMessage || firstError.message));
     }
   }
 }
