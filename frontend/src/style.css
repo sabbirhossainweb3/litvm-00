@@ -59,6 +59,13 @@
 .profile-tabs>button span{font-size:10px;color:#7f8999}
 .profile-tabs>button.profile-tab-active{color:#f2f5f8;border-bottom-color:var(--lime)}
 .profile-refresh{margin-left:auto;margin-bottom:7px}
+.profile-section-note{color:#929aaa;font-size:11px;margin:-6px 0 16px}
+.profile-page .profile-collection-card{text-align:left;display:flex;flex-direction:column}
+.profile-collection-card .collection-card-art{height:170px;position:relative;background:#1a202a}
+.profile-collection-card .collection-card-art>span{position:absolute;left:12px;bottom:12px;background:#0a0d12cf;border:1px solid #ffffff22;border-radius:6px;padding:6px 9px;font-size:10px}
+.profile-collection-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.profile-collection-actions button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;padding:8px 10px;font-size:10px}
+.profile-collection-actions .button-primary{margin-left:auto}
 .profile-page .collection-card{text-align:left}
 .collection-card-art img{width:100%;height:100%;object-fit:cover}
 .collection-placeholder{height:100%;min-height:160px;display:grid;place-items:center;color:var(--lime);background:linear-gradient(135deg,#1b2532,#111720)}
