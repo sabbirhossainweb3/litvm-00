@@ -442,6 +442,54 @@ function App() {
       // Paint collection cards as soon as the factory directory is known;
       // do not wait for the full NFT metadata scan before showing the page.
       setCollections(cols.map(c=>({...c})));
+      const nextListing = Number(await market.nextListingId());
+      const liveListings = [];
+      // Bound concurrency to avoid overwhelming the public LiteForge RPC.
+      for (let start=1; start<nextListing; start+=30) {
+        const ids=Array.from({length:Math.min(30,nextListing-start)},(_,i)=>start+i);
+        const rows=await Promise.all(ids.map(async id=>{
+          try { return {id,row:await market.listings(id)}; }
+          catch(e) { console.warn("Listing read",id,e); return null; }
+        }));
+        for (const entry of rows) {
+          if (!entry) continue;
+          const {id,row}=entry;
+          if (row[4]) {
+            const col = cols.find(c=>c.address.toLowerCase()===row[0].toLowerCase());
+            liveListings.push({
+              id:String(id),collection:row[0],tokenId:row[1].toString(),seller:row[2],price:row[3],
+              name:(col?.name || "NFT")+" #"+row[1],image:col?.image || "",
+              collectionName:col?.name || short(row[0]),owner:row[2]
+            });
+          }
+        }
+      }
+      const nextAuction = Number(await auction.nextAuctionId());
+      const liveAuctions = [];
+      for (let start=1; start<nextAuction; start+=30) {
+        const ids=Array.from({length:Math.min(30,nextAuction-start)},(_,i)=>start+i);
+        const rows=await Promise.all(ids.map(async id=>{
+          try { return {id,row:await auction.auctions(id)}; }
+          catch(e) { console.warn("Auction read",id,e); return null; }
+        }));
+        for (const entry of rows) {
+          if (!entry) continue;
+          const {id,row}=entry;
+          if (row[2] && row[2]!=="0x0000000000000000000000000000000000000000" && (!row[7] || (row[7] && !row[8] && row[5]!=="0x0000000000000000000000000000000000000000"))) {
+            const col = cols.find(c=>c.address.toLowerCase()===row[0].toLowerCase());
+            liveAuctions.push({
+              id:String(id),collection:row[0],tokenId:row[1].toString(),seller:row[2],
+              reserve:row[3],bid:row[4],bidder:row[5],end:Number(row[6]),finalized:row[7],claimed:row[8],
+              name:(col?.name || "NFT")+" #"+row[1],image:col?.image || "",
+              collectionName:col?.name || short(row[0])
+            });
+          }
+        }
+      }
+      setCollections(cols);
+      setListings(liveListings);
+      setAuctions(liveAuctions);
+
       const items = [];
       for (const c of cols) {
         try {
@@ -488,56 +536,18 @@ function App() {
         } catch(e) { console.warn("NFT collection scan",c.address,e); }
       }
       const nftMap = new Map(items.map(n=>[n.collection.toLowerCase()+":"+n.id,n]));
-      const nextListing = Number(await market.nextListingId());
-      const liveListings = [];
-      // Bound concurrency to avoid overwhelming the public LiteForge RPC.
-      for (let start=1; start<nextListing; start+=30) {
-        const ids=Array.from({length:Math.min(30,nextListing-start)},(_,i)=>start+i);
-        const rows=await Promise.all(ids.map(async id=>{
-          try { return {id,row:await market.listings(id)}; }
-          catch(e) { console.warn("Listing read",id,e); return null; }
-        }));
-        for (const entry of rows) {
-          if (!entry) continue;
-          const {id,row}=entry;
-          if (row[4]) {
-            const item = nftMap.get(row[0].toLowerCase()+":"+row[1].toString());
-            const col = cols.find(c=>c.address.toLowerCase()===row[0].toLowerCase());
-            liveListings.push({
-              id:String(id),collection:row[0],tokenId:row[1].toString(),seller:row[2],price:row[3],
-              name:item?.name || (col?.name || "NFT")+" #"+row[1],image:item?.image || col?.image || "",
-              collectionName:col?.name || short(row[0]),owner:item?.owner || row[2]
-            });
-          }
-        }
-      }
-      const nextAuction = Number(await auction.nextAuctionId());
-      const liveAuctions = [];
-      for (let start=1; start<nextAuction; start+=30) {
-        const ids=Array.from({length:Math.min(30,nextAuction-start)},(_,i)=>start+i);
-        const rows=await Promise.all(ids.map(async id=>{
-          try { return {id,row:await auction.auctions(id)}; }
-          catch(e) { console.warn("Auction read",id,e); return null; }
-        }));
-        for (const entry of rows) {
-          if (!entry) continue;
-          const {id,row}=entry;
-          if (row[2] && row[2]!=="0x0000000000000000000000000000000000000000" && (!row[7] || (row[7] && !row[8] && row[5]!=="0x0000000000000000000000000000000000000000"))) {
-            const item = nftMap.get(row[0].toLowerCase()+":"+row[1].toString());
-            const col = cols.find(c=>c.address.toLowerCase()===row[0].toLowerCase());
-            liveAuctions.push({
-              id:String(id),collection:row[0],tokenId:row[1].toString(),seller:row[2],
-              reserve:row[3],bid:row[4],bidder:row[5],end:Number(row[6]),finalized:row[7],claimed:row[8],
-              name:item?.name || (col?.name || "NFT")+" #"+row[1],image:item?.image || col?.image || "",
-              collectionName:col?.name || short(row[0])
-            });
-          }
-        }
-      }
+      // Enrich the listings and auctions that were already shown while NFT
+      // artwork was loading. Marketplace pages no longer wait for full scans.
+      setListings(liveListings.map(row=>{
+        const item=nftMap.get(row.collection.toLowerCase()+":"+row.tokenId);
+        return item?{...row,name:item.name,image:item.image||row.image,owner:item.owner}:row;
+      }));
+      setAuctions(liveAuctions.map(row=>{
+        const item=nftMap.get(row.collection.toLowerCase()+":"+row.tokenId);
+        return item?{...row,name:item.name,image:item.image||row.image}:row;
+      }));
       setCollections(cols);
       setNfts(items);
-      setListings(liveListings);
-      setAuctions(liveAuctions);
       // Rolling sales volume from the latest 10,000 LiteForge blocks.
       (async()=>{try{const iface=new Contract(ADDR.market,MARKET_ABI,rpc).interface;const topic=iface.getEvent("NFTSold").topicHash;const latest=await rpc.getBlockNumber();const from=Math.max(0,latest-10000);let volume=0n;for(let start=from;start<=latest;start+=1000){const end=Math.min(latest,start+999);const logs=await rpc.getLogs({address:ADDR.market,topics:[topic],fromBlock:start,toBlock:end});for(const log of logs){const parsed=iface.parseLog({topics:log.topics,data:log.data});if(parsed?.args?.price!=null)volume+=BigInt(parsed.args.price);}}setRecentSalesVolume(volume);}catch(e){console.warn("Recent marketplace volume unavailable",e);}})();
       // Activity history is non-critical for Discover/Marketplace. Load it in the
