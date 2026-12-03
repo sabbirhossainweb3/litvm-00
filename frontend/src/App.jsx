@@ -101,6 +101,50 @@ async function metadata(uri) {
 // address-logs endpoint does not accept a topic query parameter; filter topics
 // locally after retrieving the paginated address history.
 const explorerAddressLogs = new Map();
+let bidPlacedRpcCache = {fromBlock:null,toBlock:null,rows:[]};
+let bidPlacedRpcPromise = null;
+async function readHistoricalBidLogs(iface, lookbackBlocks = 250000) {
+  const topic = iface.getEvent("BidPlaced").topicHash;
+  const latest = await rpc.getBlockNumber();
+  const wantedFrom = Math.max(0,latest-lookbackBlocks);
+  if (bidPlacedRpcCache.fromBlock !== null &&
+      bidPlacedRpcCache.fromBlock <= wantedFrom &&
+      bidPlacedRpcCache.toBlock >= latest) return bidPlacedRpcCache.rows;
+  if (bidPlacedRpcPromise) return bidPlacedRpcPromise;
+  bidPlacedRpcPromise = (async()=>{
+    const from = bidPlacedRpcCache.fromBlock === null
+      ? wantedFrom
+      : Math.max(wantedFrom,bidPlacedRpcCache.toBlock+1);
+    let rows = [...bidPlacedRpcCache.rows].filter(row=>row.block>=wantedFrom);
+    const chunkSize = 10000;
+    for (let start=from; start<=latest; start+=chunkSize) {
+      const end=Math.min(latest,start+chunkSize-1);
+      let logs;
+      try {
+        logs=await rpc.getLogs({address:ADDR.auction,topics:[topic],fromBlock:start,toBlock:end});
+      } catch (firstError) {
+        logs=[];
+        for(let retryStart=start;retryStart<=end;retryStart+=2000) {
+          const retryEnd=Math.min(end,retryStart+1999);
+          const part=await rpc.getLogs({address:ADDR.auction,topics:[topic],fromBlock:retryStart,toBlock:retryEnd});
+          logs.push(...part);
+        }
+      }
+      for(const log of logs) {
+        try {
+          const parsed=iface.parseLog({topics:log.topics,data:log.data});
+          if(parsed) rows.push({parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)});
+        } catch(error) { console.warn("Could not decode historical BidPlaced log",error); }
+      }
+    }
+    const dedup=new Map();
+    for(const row of rows) if(row.tx) dedup.set(String(row.tx).toLowerCase()+":"+row.logIndex,row);
+    bidPlacedRpcCache={fromBlock:wantedFrom,toBlock:latest,rows:[...dedup.values()]};
+    return bidPlacedRpcCache.rows;
+  })();
+  try { return await bidPlacedRpcPromise; }
+  finally { bidPlacedRpcPromise=null; }
+}
 async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
   const topic = iface.getEvent(eventName).topicHash.toLowerCase();
   const key = address.toLowerCase();
@@ -150,12 +194,19 @@ async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
     console.warn("Explorer history unavailable for",address,eventName,error);
   }
 
-  // Explorer is the historical source. If it worked, do not issue a redundant
-  // RPC scan for every event. RPC is only a recent-window fallback when Explorer
-  // is unavailable, with a single bounded query to avoid retry storms.
+  // Always backfill BidPlaced from RPC: the Explorer may index AuctionCreated
+  // while omitting BidPlaced logs. Cache the deep scan and incrementally fetch
+  // only new blocks. Other events use RPC only when Explorer is unavailable.
   let rpcRows = [];
   let rpcError = null;
-  if (explorerError) {
+  if (eventName === "BidPlaced") {
+    try {
+      rpcRows = await readHistoricalBidLogs(iface,lookbackBlocks);
+    } catch (error) {
+      rpcError = error;
+      console.warn("Historical BidPlaced RPC scan unavailable",error);
+    }
+  } else if (explorerError) {
     try {
       const latest = await rpc.getBlockNumber();
       const fromBlock = Math.max(0, latest - Math.min(lookbackBlocks,10000));
