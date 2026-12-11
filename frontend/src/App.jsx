@@ -112,6 +112,45 @@ async function metadata(uri) {
 // address-logs endpoint does not accept a topic query parameter; filter topics
 // locally after retrieving the paginated address history.
 const explorerAddressLogs = new Map();
+const rpcAddressLogs = new Map();
+const rpcAddressLogPromises = new Map();
+async function readRpcAddressLogs(address, lookbackBlocks = 10000) {
+  const key = address.toLowerCase();
+  const latest = await rpc.getBlockNumber();
+  const wantedFrom = Math.max(0, latest - lookbackBlocks);
+  const cached = rpcAddressLogs.get(key);
+  if (cached && cached.fromBlock <= wantedFrom && cached.toBlock >= latest) return cached.rows;
+  if (rpcAddressLogPromises.has(key)) return rpcAddressLogPromises.get(key);
+  const promise = (async () => {
+    const from = cached && cached.toBlock >= wantedFrom ? cached.toBlock + 1 : wantedFrom;
+    const rows = cached && cached.fromBlock <= wantedFrom
+      ? cached.rows.filter(row => Number(row.blockNumber) >= wantedFrom)
+      : [];
+    for (let start = from; start <= latest; start += 1000) {
+      const end = Math.min(latest, start + 999);
+      let logs;
+      try { logs = await rpc.getLogs({ address, fromBlock:start, toBlock:end }); }
+      catch {
+        logs = [];
+        for (let retryStart=start; retryStart<=end; retryStart+=200) {
+          const retryEnd=Math.min(end,retryStart+199);
+          logs.push(...await rpc.getLogs({address,fromBlock:retryStart,toBlock:retryEnd}));
+        }
+      }
+      rows.push(...logs);
+    }
+    const dedup=new Map();
+    for(const log of rows) {
+      const id=String(log.transactionHash||"").toLowerCase()+":"+Number(log.index??log.logIndex??0);
+      if(log.transactionHash) dedup.set(id,log);
+    }
+    const result=[...dedup.values()];
+    rpcAddressLogs.set(key,{fromBlock:wantedFrom,toBlock:latest,rows:result,time:Date.now()});
+    return result;
+  })();
+  rpcAddressLogPromises.set(key,promise);
+  try { return await promise; } finally { rpcAddressLogPromises.delete(key); }
+}
 let bidPlacedRpcCache = {fromBlock:null,toBlock:null,rows:[]};
 let bidPlacedRpcPromise = null;
 async function readHistoricalBidLogs(iface, lookbackBlocks = 250000) {
@@ -167,7 +206,7 @@ async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
       const promise = (async () => {
         const all = [];
         let cursor = null;
-        for (let page=0; page<1; page++) {
+        for (let page=0; page<5; page++) {
           const params = new URLSearchParams();
           if (cursor) for (const [name,value] of Object.entries(cursor)) params.set(name,String(value));
           const suffix = params.size ? "?"+params.toString() : "";
@@ -205,38 +244,25 @@ async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
     console.warn("Explorer history unavailable for",address,eventName,error);
   }
 
-  // Always backfill BidPlaced from RPC: the Explorer may index AuctionCreated
-  // while omitting BidPlaced logs. Cache the deep scan and incrementally fetch
-  // only new blocks. Other events use RPC only when Explorer is unavailable.
+  // Use one shared chunked RPC scan per contract when Explorer is empty or
+  // unavailable. This fallback also covers event types that previously had no
+  // RPC fallback, while reusing the same address logs across event filters.
   let rpcRows = [];
   let rpcError = null;
-  if (eventName === "BidPlaced" || eventName === "NFTMinted" || eventName === "Transfer") {
+  if (!indexed.length || explorerError || eventName === "BidPlaced") {
     try {
-      // These user-facing actions must not depend on Explorer indexing:
-      // query the exact emitting contract directly for recent logs.
-      const latest = await rpc.getBlockNumber();
-      const fromBlock = Math.max(0, latest - 2000);
-      const logs = await rpc.getLogs({address,topics:[topic],fromBlock,toBlock:latest});
-      rpcRows = logs.map(log => {
-        const parsed = iface.parseLog({topics:log.topics,data:log.data});
-        return parsed ? {parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)} : null;
+      const logs = await readRpcAddressLogs(address, Math.min(lookbackBlocks,10000));
+      rpcRows = logs.filter(log =>
+        String(log.topics?.[0] || "").toLowerCase() === topic
+      ).map(log => {
+        try {
+          const parsed = iface.parseLog({topics:log.topics,data:log.data});
+          return parsed ? {parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)} : null;
+        } catch { return null; }
       }).filter(Boolean);
     } catch (error) {
       rpcError = error;
-      console.warn("Recent "+eventName+" RPC scan unavailable for",address,error);
-    }
-  } else if (explorerError) {
-    try {
-      const latest = await rpc.getBlockNumber();
-      const fromBlock = Math.max(0, latest - Math.min(lookbackBlocks,10000));
-      const logs = await rpc.getLogs({address,topics:[topic],fromBlock,toBlock:latest});
-      rpcRows = logs.map(log => {
-        const parsed = iface.parseLog({topics:log.topics,data:log.data});
-        return parsed ? {parsed,tx:log.transactionHash,block:Number(log.blockNumber),logIndex:Number(log.index ?? log.logIndex ?? 0)} : null;
-      }).filter(Boolean);
-    } catch (error) {
-      rpcError = error;
-      console.warn("RPC recent event fallback unavailable for",address,eventName,error);
+      console.warn("Chunked RPC activity fallback unavailable for",address,eventName,error);
     }
   }
   const merged = new Map();
