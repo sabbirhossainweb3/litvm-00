@@ -967,7 +967,7 @@ function App() {
         })}</div> : <div className="empty-state"><Gavel size={32}/><h2>No auctions found</h2><p>Active auctions will appear here after an NFT is transferred to the Auction contract with its reserve price and duration.</p></div>}
       </section>}
 
-      {page==="Collections" && <section><div className="section-heading"><div><span className="eyebrow">FACTORY REGISTERED</span><h1>Collections</h1><p>Collections discovered from the deployed Collection Factory and primary NFT contract.</p></div></div>
+      {page==="Collections" && <section><div className="section-heading"><div><span className="eyebrow">FACTORY REGISTERED</span><h1>Collections</h1><p>Discover NFT collections built on LitVM. Explore unique digital assets, view collection details, track floor prices and find your next favorite collection.</p></div></div>
         <div className="collection-grid">{collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).map(c=><CollectionCard item={c} key={c.address}/>)}</div>
         {!collections.filter(c=>!hiddenCollections[c.address.toLowerCase()]).length&&<div className="empty-state"><Grid2X2 size={32}/><h2>No collections found</h2><p>Collection records are read from the Factory contract.</p></div>}
       </section>}
