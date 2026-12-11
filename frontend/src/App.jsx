@@ -987,7 +987,7 @@ function App() {
          </div>
       </section>}
 
-      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Latest 10 transactions across your deployed NFT, marketplace, auction and collection contracts. New transactions replace the oldest entry.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
+      {page==="Activity" && <section><div className="section-heading"><div><span className="eyebrow">CONTRACT EVENTS</span><h1>Activity</h1><p>Track every on-chain action across LitBazaar. Explore the latest NFT listings, sales, bids, auctions, royalty payments and withdrawals — all in one place.</p></div><button className="button-quiet" onClick={refresh}><RefreshCw size={15}/> Refresh</button></div>
         <div className="activity-list">{events.map((e,i)=><div className="activity-item" key={e.tx+":"+i}><span className="activity-icon"><Activity size={17}/></span><div><b>{e.label}</b><small>{e.detail?e.detail+" · ":""}Block {e.block}</small></div><a href={EXPLORER+"/tx/"+e.tx} target="_blank" rel="noreferrer"><ExternalLink size={15}/></a></div>)}</div>
         {!events.length&&<div className="empty-state"><Activity size={32}/><h2>No indexed events</h2><p>No recent contract transactions were found. New activity will appear here automatically.</p></div>}
       </section>}
