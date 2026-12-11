@@ -503,25 +503,42 @@ function App() {
       setAuctions(liveAuctions);
 
       const items = [];
+      // Fetch collection summaries and cover metadata with a small worker pool.
+      // This removes the old one-collection-at-a-time wait, so every collection
+      // can show its cover while token metadata continues loading in the background.
+      let collectionIndex = 0;
+      const collectionWorkers = Array.from({length:Math.min(3,cols.length)},async()=>{
+        while (collectionIndex < cols.length) {
+          const c = cols[collectionIndex++];
+          try {
+            const nft = new Contract(c.address,NFT_ABI,rpc);
+            const [owner,total,maxSupply,collectionUri,isPaused] = await Promise.all([
+              nft.owner().catch(()=>c.creator || ""),
+              nft.totalMinted(),
+              nft.maxSupply().catch(()=>0n),
+              nft.collectionMetadataURI().catch(()=>""),
+              nft.paused().catch(()=>false)
+            ]);
+            const baseMeta = await metadata(collectionUri);
+            c.owner = owner;
+            c.paused = Boolean(isPaused);
+            c.totalMinted = Number(total);
+            c.maxSupply = Number(maxSupply);
+            c.image = gateway(baseMeta?.image || baseMeta?.image_url || baseMeta?.animation_url || "");
+            c.description = baseMeta?.description || "";
+          } catch(e) { console.warn("NFT collection summary",c.address,e); }
+        }
+      });
+      await Promise.all(collectionWorkers);
+      setCollections(cols.map(item=>({...item})));
       for (const c of cols) {
         try {
           const nft = new Contract(c.address,NFT_ABI,rpc);
-          c.owner = await nft.owner().catch(()=>c.creator || "");
-          const [total,maxSupply,collectionUri,isPaused] = await Promise.all([
-            nft.totalMinted(), nft.maxSupply().catch(()=>0n), nft.collectionMetadataURI().catch(()=>""), nft.paused().catch(()=>false)
-          ]);
-          c.paused = Boolean(isPaused);
-          c.totalMinted = Number(total);
-          c.maxSupply = Number(maxSupply);
-          const baseMeta = await metadata(collectionUri);
-          c.image = gateway(baseMeta?.image || baseMeta?.image_url || baseMeta?.animation_url || "");
-          c.description = baseMeta?.description || "";
-          setCollections(cols.map(item=>({...item})));
-          const ids = Array.from({length:Math.min(c.totalMinted,5000)},(_,i)=>i+1);
+          const ids = Array.from({length:Math.min(c.totalMinted || 0,5000)},(_,i)=>i+1);
           // Resolve a larger group concurrently, but publish completed tokens as
           // soon as metadata is ready instead of waiting for the slowest token.
-          for (let offset=0; offset<ids.length; offset+=48) {
-            const batch = ids.slice(offset,offset+48);
+          for (let offset=0; offset<ids.length; offset+=24) {
+            const batch = ids.slice(offset,offset+24);
             let completedSincePaint = 0;
             await Promise.all(batch.map(async id=>{
               try {
