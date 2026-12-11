@@ -206,7 +206,7 @@ async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
       const promise = (async () => {
         const all = [];
         let cursor = null;
-        for (let page=0; page<5; page++) {
+        for (let page=0; page<2; page++) {
           const params = new URLSearchParams();
           if (cursor) for (const [name,value] of Object.entries(cursor)) params.set(name,String(value));
           const suffix = params.size ? "?"+params.toString() : "";
@@ -251,7 +251,7 @@ async function readLogs(address, iface, eventName, lookbackBlocks = 10000) {
   let rpcError = null;
   if (!indexed.length || explorerError || eventName === "BidPlaced") {
     try {
-      const logs = await readRpcAddressLogs(address, Math.min(lookbackBlocks,10000));
+      const logs = await readRpcAddressLogs(address, Math.min(lookbackBlocks,2000));
       rpcRows = logs.filter(log =>
         String(log.topics?.[0] || "").toLowerCase() === topic
       ).map(log => {
@@ -620,7 +620,7 @@ function App() {
         ];
         const results = new Array(sources.length);
         let sourceIndex = 0;
-        const workers = Array.from({length:3},async()=>{
+        const workers = Array.from({length:6},async()=>{
           while (sourceIndex < sources.length) {
             const current = sourceIndex++;
             const [address,abi,eventName,label] = sources[current];
